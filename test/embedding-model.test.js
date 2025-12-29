@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
-import { pipeline } from '@xenova/transformers';
+import { pipeline } from '@huggingface/transformers';
 import { cosineSimilarity } from '../lib/utils.js';
 import { loadConfig } from '../lib/config.js';
 

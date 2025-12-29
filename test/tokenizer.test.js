@@ -194,7 +194,7 @@ describe('Token Limit Checking', () => {
 describe('Integration: Token Estimation Accuracy', () => {
   it('should estimate reasonable tokens for typical code chunks', () => {
     const typicalCodeChunk = `
-      import { pipeline } from '@xenova/transformers';
+      import { pipeline } from '@huggingface/transformers';
       
       export class MyClass {
         constructor(config) {
