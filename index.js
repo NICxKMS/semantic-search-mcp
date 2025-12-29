@@ -2,7 +2,6 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { pipeline } from "@xenova/transformers";
 import fs from "fs/promises";
 import { createRequire } from "module";
 
@@ -11,6 +10,7 @@ const require = createRequire(import.meta.url);
 const packageJson = require("./package.json");
 
 import { loadConfig } from "./lib/config.js";
+import { resolveDevice, getPipeline, isWorkerCompatible } from "./lib/gpu-detector.js";
 import { EmbeddingsCache } from "./lib/cache.js";
 import { CodebaseIndexer } from "./features/index-codebase.js";
 import { HybridSearch } from "./features/hybrid-search.js";
@@ -86,9 +86,27 @@ async function initialize() {
     process.exit(1);
   }
 
-  // Load AI model
+  // Load AI model with GPU support if available
   console.error("[Server] Loading AI embedding model (this may take time on first run)...");
-  embedder = await pipeline("feature-extraction", config.embeddingModel);
+  const device = await resolveDevice(config.device || "auto");
+  config.device = device; // Store resolved device for indexer worker decision
+  
+  if (device !== 'cpu') {
+    const deviceId = config.gpuId ?? 0;
+    const dtype = config.dtype || "fp32";
+    console.error(`[Server] Using device: ${device} (device_id: ${deviceId}, dtype: ${dtype})`);
+    
+    const { pipeline } = await getPipeline(device);
+    embedder = await pipeline("feature-extraction", config.embeddingModel, { 
+      device,
+      device_id: deviceId,
+      dtype
+    });
+  } else {
+    console.error(`[Server] Using device: ${device} (@xenova/transformers with workers)`);
+    const pipeline = await getPipeline(device);
+    embedder = await pipeline("feature-extraction", config.embeddingModel);
+  }
 
   // Initialize cache
   cache = new EmbeddingsCache(config);

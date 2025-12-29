@@ -6,6 +6,7 @@ import os from "os";
 import { Worker } from "worker_threads";
 import { fileURLToPath } from "url";
 import { smartChunk, hashContent } from "../lib/utils.js";
+import { isWorkerCompatible } from "../lib/gpu-detector.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -490,14 +491,16 @@ export class CodebaseIndexer {
 
     console.error(`[Indexer] Processing ${filesToProcess.length} files (batch size: ${adaptiveBatchSize})`);
 
-    // Step 4: Initialize worker threads (always use when multi-core available)
-    const useWorkers = os.cpus().length > 1;
+    // Step 4: Initialize worker threads (CPU mode only)
+    // GPU modes use single-threaded (ONNX runtime not thread-safe with workers)
+    const deviceIsSafe = isWorkerCompatible(this.config.device || "cpu");
+    const useWorkers = os.cpus().length > 1 && deviceIsSafe;
     
     if (useWorkers) {
       await this.initializeWorkers();
       console.error(`[Indexer] Multi-threaded mode: ${this.workers.length} workers active`);
     } else {
-      console.error(`[Indexer] Single-threaded mode (single-core system)`);
+      console.error(`[Indexer] Single-threaded mode (${deviceIsSafe ? 'single-core' : 'GPU mode'})`);
     }
 
     let totalChunks = 0;
