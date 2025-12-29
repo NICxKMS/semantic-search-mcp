@@ -8,7 +8,7 @@ import { EmbeddingsCache } from '../lib/cache.js';
 import { CodebaseIndexer } from '../features/index-codebase.js';
 import { CacheClearer } from '../features/clear-cache.js';
 import { HybridSearch } from '../features/hybrid-search.js';
-import { pipeline } from '@xenova/transformers';
+import { pipeline } from '@huggingface/transformers';
 import fs from 'fs/promises';
 import path from 'path';
 
@@ -40,6 +40,13 @@ export async function createTestFixtures(options = {}) {
   if (options.verbose !== undefined) config.verbose = options.verbose;
   if (options.workerThreads !== undefined) config.workerThreads = options.workerThreads;
   
+  // Force 1 worker thread in tests to avoid V8 handle scope issues in test environment
+  // This is a workaround for the 'FATAL ERROR: HandleScope::HandleScope Entering the V8 API without proper locking in place'
+  // error that occurs when running multi-threaded onnxruntime tests in some environments
+  if (process.env.VITEST_WORKER_ID) {
+    config.workerThreads = 1;
+  }
+
   const embedder = await getEmbedder(config);
   
   const cache = new EmbeddingsCache(config);
