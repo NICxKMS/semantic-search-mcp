@@ -11,6 +11,11 @@ import { EmbeddingProcessor } from './processor.js';
 export class CpuEmbeddingProcessor extends EmbeddingProcessor {
   constructor(config) {
     super(config);
+    // V8 optimization (Task 4.1): Initialize ALL properties explicitly
+    // This helps V8 create optimized hidden classes
+    this.resolvedThreads = null;
+    
+    // Now assign actual values
     this.resolvedThreads = 0;
   }
 

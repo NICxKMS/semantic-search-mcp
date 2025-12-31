@@ -28,6 +28,31 @@ import { SearchStats } from "./tools/search-stats.js";
 import { SymbolSearch } from "./search/symbol-search.js";
 import { serverLog, initLogging, getElapsed } from "./utils/logger.js";
 
+// Graceful shutdown handling
+let isShuttingDown = false;
+
+async function gracefulShutdown(signal) {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  
+  serverLog.info(`Received ${signal}, shutting down gracefully...`);
+  
+  try {
+    // Flush cache if available
+    if (cache) {
+      await cache.flushPendingSave?.();
+    }
+    serverLog.info('Cleanup complete');
+  } catch (err) {
+    serverLog.error(`Error during shutdown: ${err.message}`);
+  }
+  
+  process.exit(0);
+}
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+
 // Parse workspace from command line arguments
 const args = process.argv.slice(2);
 const workspaceIndex = args.findIndex(arg => arg.startsWith('--workspace'));

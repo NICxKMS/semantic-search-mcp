@@ -1,4 +1,5 @@
 import path from "path";
+import { LRUCache } from "lru-cache";
 import { cosineSimilarity, cosineSimilarityWithNorm } from "../utils/vector-math.js";
 import { preprocessQuery, splitCodeIdentifiers, detectQueryIntent } from "./query-preprocessor.js";
 import { BM25, weightedScoreFusion } from "./bm25.js";
@@ -8,55 +9,36 @@ import { searchLog as log } from "../utils/logger.js";
 // Use pre-compiled patterns from shared module (Fix #7: avoid creating per search)
 const SYMBOL_PATTERNS = SIMPLE_SYMBOL_PATTERNS;
 
-/**
- * Simple LRU cache for query embeddings
- * Prevents re-computing embeddings for repeated queries
- */
-class QueryEmbeddingCache {
-  constructor(maxSize = 100) {
-    this.maxSize = maxSize;
-    this.cache = new Map(); // Map preserves insertion order
-  }
-
-  get(query) {
-    const entry = this.cache.get(query);
-    if (entry) {
-      // Move to end (most recently used)
-      this.cache.delete(query);
-      this.cache.set(query, entry);
-      return entry;
-    }
-    return null;
-  }
-
-  set(query, embedding) {
-    // Evict oldest if at capacity
-    if (this.cache.size >= this.maxSize) {
-      const oldest = this.cache.keys().next().value;
-      this.cache.delete(oldest);
-    }
-    this.cache.set(query, embedding);
-  }
-
-  clear() {
-    this.cache.clear();
-  }
-
-  get size() {
-    return this.cache.size;
-  }
-}
-
 export class HybridSearch {
   constructor(processor, cache, config) {
+    // V8 optimization: Initialize ALL properties explicitly first
+    this.processor = null;
+    this.cache = null;
+    this.config = null;
+    this.bm25 = null;
+    this.lastVectorStoreSize = 0;
+    this.queryCache = null;
+    this.useQueryCache = true;
+    
+    // Now assign actual values
     this.processor = processor;  // EmbeddingProcessor instance
     this.cache = cache;
     this.config = config;
     this.bm25 = null;  // Lazy-initialized BM25 index
     this.lastVectorStoreSize = 0;  // Track for index rebuild
     
-    // Query embedding cache for repeated queries
-    this.queryCache = new QueryEmbeddingCache(config.queryCacheSize || 100);
+    // Query embedding cache with LRU eviction (Task 3.2)
+    this.queryCache = new LRUCache({
+      max: config.queryCacheSize || 1000,        // Max entries
+      maxSize: 50 * 1024 * 1024,                 // 50MB max size
+      sizeCalculation: (value) => {
+        // Estimate size based on embedding length (Float32Array = 4 bytes per element)
+        return value.embedding?.length * 4 || value.vector?.length * 4 || 100;
+      },
+      ttl: 1000 * 60 * 60,                       // 1 hour TTL
+      allowStale: true,                          // Serve stale while revalidating
+      updateAgeOnGet: true                       // Reset TTL on access
+    });
     this.useQueryCache = config.useQueryCache !== false; // default: true
   }
 
@@ -141,10 +123,10 @@ export class HybridSearch {
     let queryVector = null;
     let queryNorm = null;
     
-    // Check query cache first
+    // Check query cache first (LRUCache returns undefined if not found)
     if (this.useQueryCache) {
       const cached = this.queryCache.get(processedQuery);
-      if (cached) {
+      if (cached !== undefined) {
         queryVector = cached.vector;
         queryNorm = cached.norm;
         log.debug(`[Search] Query cache hit: "${query.substring(0, 30)}${query.length > 30 ? '...' : ''}"`);        
@@ -157,7 +139,7 @@ export class HybridSearch {
       queryVector = result.vector;
       queryNorm = result.norm;
       
-      // Cache it for future queries
+      // Cache it for future queries (LRUCache handles eviction automatically)
       if (this.useQueryCache) {
         this.queryCache.set(processedQuery, { vector: queryVector, norm: queryNorm });
       }

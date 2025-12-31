@@ -19,17 +19,17 @@ export async function createProcessor(config) {
   // Resolve device (auto → dml or cpu)
   const device = await resolveDevice(config.device || 'auto');
   
-  // Store resolved device in config for downstream use
-  config.device = device;
+  // Create a local config copy with resolved device (don't mutate frozen config)
+  const resolvedConfig = { ...config, device };
   
   log.info(`Creating ${device === 'cpu' ? 'CPU' : 'GPU'} processor...`);
   
   // Create appropriate processor
   let processor;
   if (device === 'cpu') {
-    processor = new CpuEmbeddingProcessor(config);
+    processor = new CpuEmbeddingProcessor(resolvedConfig);
   } else {
-    processor = new GpuEmbeddingProcessor(config);
+    processor = new GpuEmbeddingProcessor(resolvedConfig);
   }
   
   // Initialize the model

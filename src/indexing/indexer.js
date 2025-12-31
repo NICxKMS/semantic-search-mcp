@@ -19,6 +19,18 @@ const WORKER_BATCH_TIMEOUT_MS = 300000; // 5 minutes per batch processing
 
 export class CodebaseIndexer {
   constructor(processor, cache, config, server = null) {
+    // V8 optimization (Task 4.1): Initialize ALL properties explicitly
+    // This helps V8 create optimized hidden classes
+    this.processor = null;
+    this.cache = null;
+    this.config = null;
+    this.server = null;
+    this.watcher = null;
+    this.workers = null;
+    this.workerReady = null;
+    this.isIndexing = false;
+    
+    // Now assign actual values
     this.processor = processor;  // EmbeddingProcessor instance
     this.cache = cache;
     this.config = config;
@@ -26,7 +38,6 @@ export class CodebaseIndexer {
     this.watcher = null;
     this.workers = [];
     this.workerReady = [];
-    this.isIndexing = false;
   }
 
   /**

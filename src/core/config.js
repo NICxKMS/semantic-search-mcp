@@ -232,7 +232,8 @@ export async function loadConfig(workspaceDir = null) {
     }
   }
   
-  return config;
+  // Freeze config for V8 inline caching optimization
+  return Object.freeze(config);
 }
 
 export function getConfig() {

@@ -61,6 +61,7 @@
     "fdir": "^6.5.0",
     "glob": "^10.3.10",
     "ignore": "^7.0.5",
+    "lru-cache": "^11.2.4",
     "web-tree-sitter": "^0.26.3"
   },
   "devDependencies": {

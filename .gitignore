@@ -6,4 +6,4 @@ node_modules/
 .workspace-semantic-index-cache/
 test-data
 
-**.md
+# *.md

@@ -766,9 +766,9 @@ async function runProfile(targetDir) {
   // Load config
   console.log('📋 Loading configuration...');
   profiler.start('config_load');
-  const config = await loadConfig(targetDir);
-  config.searchDirectory = targetDir;
-  config.device = 'cpu'; // Start with CPU
+  const baseConfig = await loadConfig(targetDir);
+  // Create mutable copy for profiling (base config may be frozen)
+  const config = { ...baseConfig, searchDirectory: targetDir, device: 'cpu' };
   profiler.end('config_load');
   
   // File discovery

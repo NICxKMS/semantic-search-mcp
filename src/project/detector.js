@@ -3,6 +3,14 @@ import path from "path";
 import { FILE_TYPE_MAP, IGNORE_PATTERNS } from "./ignore-patterns.js";
 import { detectorLog as log } from "../utils/logger.js";
 
+// Pre-compile wildcard patterns at module load (V8 optimization)
+const COMPILED_WILDCARD_PATTERNS = new Map();
+for (const pattern of Object.keys(FILE_TYPE_MAP)) {
+  if (pattern.includes('*')) {
+    COMPILED_WILDCARD_PATTERNS.set(pattern, new RegExp('^' + pattern.replace('*', '.*') + '$'));
+  }
+}
+
 export class ProjectDetector {
   constructor(searchDirectory) {
     this.searchDirectory = searchDirectory;
@@ -39,7 +47,7 @@ export class ProjectDetector {
   async detectWithWildcard(pattern) {
     try {
       const files = await fs.readdir(this.searchDirectory);
-      const regex = new RegExp('^' + pattern.replace('*', '.*') + '$');
+      const regex = COMPILED_WILDCARD_PATTERNS.get(pattern);
       
       for (const file of files) {
         if (regex.test(file)) {

@@ -6,6 +6,39 @@
  */
 
 /**
+ * Buffer pool for pre-allocated Float32Arrays (Task 4.3)
+ * Avoids GC pressure from temporary array allocations in hot paths
+ * Thread-safe: each size gets its own cached buffer
+ */
+const bufferPool = {
+  _buffers: new Map(),
+  
+  /**
+   * Get a pre-allocated buffer of the specified size
+   * @param {number} size - Buffer size needed
+   * @returns {Float32Array} Reusable buffer (contents may be dirty)
+   */
+  get(size) {
+    let buffer = this._buffers.get(size);
+    if (!buffer) {
+      buffer = new Float32Array(size);
+      this._buffers.set(size, buffer);
+    }
+    return buffer;
+  },
+  
+  /**
+   * Clear all cached buffers (for memory cleanup)
+   */
+  clear() {
+    this._buffers.clear();
+  }
+};
+
+// Export for testing/cleanup
+export { bufferPool };
+
+/**
  * Calculate cosine similarity between two vectors
  * Optimized with loop unrolling for 2-4× faster computation
  * Works with both Array and Float32Array

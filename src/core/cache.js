@@ -6,13 +6,21 @@ import { cacheLog as log } from "../utils/logger.js";
 
 export class EmbeddingsCache {
   constructor(config) {
+    // V8 optimization (Task 4.1): Initialize ALL properties explicitly
+    // This helps V8 create optimized hidden classes
+    this.config = null;
+    this.vectorStore = null;
+    this.fileHashes = null;
+    this.fileIndex = null;
+    this.isSaving = false;
+    this.saveDebounceTimer = null;
+    this.pendingSave = false;
+    
+    // Now assign actual values
     this.config = config;
     this.vectorStore = [];
     this.fileHashes = new Map();
     this.fileIndex = new Map(); // Maps file path -> Set of chunk indices for O(1) removal
-    this.isSaving = false;
-    this.saveDebounceTimer = null;
-    this.pendingSave = false;
   }
 
   async load() {

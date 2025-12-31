@@ -40,7 +40,10 @@ export async function getEmbedder(config) {
  * @returns {Object} Initialized components for testing
  */
 export async function createTestFixtures(options = {}) {
-  const config = await loadConfig();
+  const loadedConfig = await loadConfig();
+  
+  // Create a mutable copy of config for test overrides (loadConfig returns frozen object)
+  const config = { ...loadedConfig };
   
   // Override config for testing if needed
   if (options.verbose !== undefined) config.verbose = options.verbose;

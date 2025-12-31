@@ -15,11 +15,20 @@ import { AsyncBatchQueue } from '../utils/async-queue.js';
 export class GpuEmbeddingProcessor extends EmbeddingProcessor {
   constructor(config) {
     super(config);
+    // V8 optimization (Task 4.1): Initialize ALL properties explicitly
+    // This helps V8 create optimized hidden classes
+    this.device = null;
+    this.deviceId = null;
+    this.dtype = null;
+    this.batchSize = null;
+    this.batchConcurrency = null;
+    
+    // Now assign actual values
     this.device = config.device || 'dml';
     this.deviceId = config.gpuId ?? 0;
-    this.dtype = config.dtype || 'fp32';
+    this.dtype = config.dtype || (this.device === 'dml' ? 'fp16' : 'fp32');
     this.batchSize = config.embeddingBatchSize || 32;
-    this.batchConcurrency = config.batchConcurrency || 2;
+    this.batchConcurrency = config.batchConcurrency || 3;
   }
 
   // ============ Protected Hooks ============
@@ -32,13 +41,18 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
   }
 
   /**
-   * GPU pipeline options: device, device_id, dtype
+   * GPU pipeline options: device, device_id, dtype, session_options
    */
   getPipelineOptions() {
     return {
       device: this.device,
       device_id: this.deviceId,
-      dtype: this.dtype
+      dtype: this.dtype,
+      session_options: {
+        graphOptimizationLevel: 'all',
+        executionMode: 'sequential',
+        enableMemPattern: false,
+      },
     };
   }
 
@@ -46,10 +60,25 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
    * GPU warmup: multiple batched warmups for JIT compilation and thermal equilibrium
    */
   async performWarmup() {
-    // Standard warmup first (JIT compilation)
-    const warmupBatch = ['warmup1', 'warmup2', 'warmup3', 'warmup4'];
-    for (let i = 0; i < 3; i++) {
-      await this.embedBatch(warmupBatch);
+    // Realistic code samples for warmup
+    const warmupTexts = [
+      // Short code
+      'function example() { return 1; }',
+      // Medium class
+      'export class Example extends Base {\n  constructor(config) {\n    super(config);\n    this.value = 0;\n  }\n}',
+      // Long handler (realistic)
+      'const handler = async (req, res) => {\n  const data = await fetch(req.url);\n  const json = await data.json();\n  res.status(200).json(json);\n};',
+    ];
+
+    // Multi-size warmup for JIT coverage
+    for (const size of [1, 4, 16, 32]) {
+      const batch = [];
+      for (let i = 0; i < size; i++) {
+        batch.push(warmupTexts[i % warmupTexts.length]);
+      }
+      for (let round = 0; round < 3; round++) {
+        await this.embedBatch(batch);
+      }
     }
     
     // Then calibrate batch size
@@ -69,7 +98,7 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
       return;
     }
     
-    const candidates = [8, 16, 32, 64, 128];  // Include 128 for high-VRAM GPUs
+    const candidates = [16, 32, 64, 96, 128];  // Warp-aligned sizes (multiples of 32)
     const testIterations = 3; // Average over 3 runs for stability
     
     let bestSize = 32;
@@ -179,35 +208,52 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
   }
 
   /**
-   * Process a single batch with fallback for failed batches
+   * Process a single batch - hot path without try-catch (Task 4.2)
    * @private
    */
-  async _processSingleBatch(batch, batchNum, totalBatches) {
-    const texts = batch.map(c => c.text);
+  async _processSingleBatchCore(batch, texts) {
+    const embeddings = await this.embedBatch(texts);
     const results = [];
     
-    try {
-      const embeddings = await this.embedBatch(texts);
-      
-      for (let j = 0; j < batch.length; j++) {
-        results.push(this.buildSuccessResult(batch[j], embeddings[j].vector, embeddings[j].norm));
-      }
-      
-    } catch (batchError) {
-      // Batch failed - retry individually to isolate problematic chunks
-      log.warn(`Batch ${batchNum}/${totalBatches} failed: ${batchError.message}, retrying individually`);
-      
-      for (const chunk of batch) {
-        try {
-          const { vector, norm } = await this.embedSingle(chunk.text);
-          results.push(this.buildSuccessResult(chunk, vector, norm));
-        } catch (chunkError) {
-          results.push(this.buildErrorResult(chunk, chunkError));
-        }
+    for (let j = 0; j < batch.length; j++) {
+      results.push(this.buildSuccessResult(batch[j], embeddings[j].vector, embeddings[j].norm));
+    }
+    
+    return results;
+  }
+
+  /**
+   * Retry failed batch by processing chunks individually
+   * @private
+   */
+  async _processSingleBatchFallback(batch, batchNum, totalBatches, batchError) {
+    log.warn(`Batch ${batchNum}/${totalBatches} failed: ${batchError.message}, retrying individually`);
+    const results = [];
+    
+    for (const chunk of batch) {
+      try {
+        const { vector, norm } = await this.embedSingle(chunk.text);
+        results.push(this.buildSuccessResult(chunk, vector, norm));
+      } catch (chunkError) {
+        results.push(this.buildErrorResult(chunk, chunkError));
       }
     }
     
     return results;
+  }
+
+  /**
+   * Process a single batch with fallback for failed batches (Task 4.2: wrapper)
+   * @private
+   */
+  async _processSingleBatch(batch, batchNum, totalBatches) {
+    const texts = batch.map(c => c.text);
+    
+    try {
+      return await this._processSingleBatchCore(batch, texts);
+    } catch (batchError) {
+      return await this._processSingleBatchFallback(batch, batchNum, totalBatches, batchError);
+    }
   }
 
   // ============ Metadata ============
