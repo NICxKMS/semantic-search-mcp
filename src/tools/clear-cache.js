@@ -1,5 +1,13 @@
+/**
+ * Cache clearing utility
+ * @param {object} processor - Unused, accepted for consistent tool handler API signature
+ * @param {object} cache - EmbeddingsCache instance
+ * @param {object} config - Configuration object
+ * @param {object} indexer - CodebaseIndexer instance to check indexing status
+ */
 export class CacheClearer {
-  constructor(embedder, cache, config, indexer) {
+  constructor(processor, cache, config, indexer) {
+    // processor not used here but accepted for API consistency
     this.cache = cache;
     this.config = config;
     this.indexer = indexer;

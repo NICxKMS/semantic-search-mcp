@@ -15,7 +15,7 @@ import {
   getChunkingParams,
   exceedsTokenLimit,
   MODEL_TOKEN_LIMITS 
-} from '../lib/tokenizer.js';
+} from '../src/text/tokenizer.js';
 
 describe('Token Estimation', () => {
   describe('estimateTokens', () => {

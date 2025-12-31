@@ -1,0 +1,35 @@
+/**
+ * Utils Module Index
+ * 
+ * Re-exports all utility functions for convenient imports.
+ */
+
+export { cosineSimilarity, computeVectorNorm, cosineSimilarityWithNorm } from './vector-math.js';
+export { hashContent } from './hash.js';
+export { 
+  createLogger, 
+  ProgressBar,
+  setLogLevel, 
+  getLogLevel, 
+  initLogging,
+  getElapsed,
+  LogLevel,
+  serverLog, 
+  configLog, 
+  indexerLog, 
+  searchLog, 
+  cacheLog, 
+  embeddingLog, 
+  gpuLog,
+  detectorLog 
+} from './logger.js';
+export {
+  Profiler,
+  Stats,
+  Timer,
+  MemorySnapshot,
+  formatBytes,
+  formatTime,
+  formatMs
+} from './profiler.js';
+export { AsyncBatchQueue } from './async-queue.js';

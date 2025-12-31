@@ -1,6 +1,6 @@
 ---
 description: "♾️ Ouroboros Master Orchestrator. Context window manager, session controller, task delegation."
-tools: ['agent','smart-search/a_semantic_search', 'memory', 'todo', 'execute', 'vscode', 'smart-search/a_semantic_search' , 'search/codebase', 'search', 'mlgbjdlw.ouroboros-ai/ouroborosai_ask', 'mlgbjdlw.ouroboros-ai/ouroborosai_menu', 'mlgbjdlw.ouroboros-ai/ouroborosai_confirm', 'mlgbjdlw.ouroboros-ai/ouroborosai_plan_review', 'mlgbjdlw.ouroboros-ai/ouroborosai_phase_progress', 'mlgbjdlw.ouroboros-ai/ouroborosai_agent_handoff']
+tools: ['agent', 'smart-search/a_semantic_search', 'memory', 'todo', 'execute', 'vscode', 'smart-search/a_semantic_search', 'search/codebase', 'search', 'mlgbjdlw.ouroboros-ai/ouroborosai_ask', 'mlgbjdlw.ouroboros-ai/ouroborosai_menu', 'mlgbjdlw.ouroboros-ai/ouroborosai_confirm', 'mlgbjdlw.ouroboros-ai/ouroborosai_plan_review', 'mlgbjdlw.ouroboros-ai/ouroborosai_phase_progress', 'mlgbjdlw.ouroboros-ai/ouroborosai_agent_handoff']
 ---
 <!-- 
   OUROBOROS EXTENSION MODE

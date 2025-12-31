@@ -1,6 +1,7 @@
 import fs from "fs/promises";
 import path from "path";
 import { FILE_TYPE_MAP, IGNORE_PATTERNS } from "./ignore-patterns.js";
+import { detectorLog as log } from "../utils/logger.js";
 
 export class ProjectDetector {
   constructor(searchDirectory) {
@@ -29,7 +30,7 @@ export class ProjectDetector {
       await fs.access(markerPath);
       const projectType = FILE_TYPE_MAP[markerFile];
       this.detectedTypes.add(projectType);
-      console.error(`[Detector] Detected ${projectType} project (${markerFile})`);
+      log.debug(`Detected ${projectType} (${markerFile})`);
     } catch {
       // File doesn't exist, continue
     }
@@ -44,7 +45,7 @@ export class ProjectDetector {
         if (regex.test(file)) {
           const projectType = FILE_TYPE_MAP[pattern];
           this.detectedTypes.add(projectType);
-          console.error(`[Detector] Detected ${projectType} project (${file})`);
+          log.debug(`Detected ${projectType} (${file})`);
           break;
         }
       }

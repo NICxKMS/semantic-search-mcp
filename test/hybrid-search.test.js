@@ -16,8 +16,8 @@ import {
   clearTestCache,
   createMockRequest 
 } from './helpers.js';
-import * as HybridSearchFeature from '../features/hybrid-search.js';
-import { HybridSearch } from '../features/hybrid-search.js';
+import * as HybridSearchFeature from '../src/search/hybrid-search.js';
+import { HybridSearch } from '../src/search/hybrid-search.js';
 
 describe('HybridSearch', () => {
   let fixtures;
@@ -102,7 +102,7 @@ describe('HybridSearch', () => {
         setFileHash: () => {}
       };
       
-      const emptySearch = new HybridSearch(fixtures.embedder, emptyCache, fixtures.config);
+      const emptySearch = new HybridSearch(fixtures.processor, emptyCache, fixtures.config);
       const { results, message } = await emptySearch.search('test', 5);
       
       expect(results.length).toBe(0);

@@ -16,8 +16,8 @@ import {
   clearTestCache,
   createMockRequest 
 } from './helpers.js';
-import * as ClearCacheFeature from '../features/clear-cache.js';
-import { CacheClearer } from '../features/clear-cache.js';
+import * as ClearCacheFeature from '../src/tools/clear-cache.js';
+import { CacheClearer } from '../src/tools/clear-cache.js';
 import fs from 'fs/promises';
 import path from 'path';
 
@@ -26,14 +26,23 @@ describe('CacheClearer', () => {
   
   beforeAll(async () => {
     fixtures = await createTestFixtures({ workerThreads: 2 });
+    // Index once for all tests in this suite
+    await fixtures.indexer.indexAll(true);
   });
   
   afterAll(async () => {
     await cleanupFixtures(fixtures);
   });
   
+  // Helper to ensure cache is populated (reindex only if empty)
+  async function ensureIndexed() {
+    if (fixtures.cache.getVectorStore().length === 0) {
+      await fixtures.indexer.indexAll(true);
+    }
+  }
+  
   beforeEach(async () => {
-    // Reset state
+    // Reset state flags only
     fixtures.indexer.isIndexing = false;
     fixtures.cache.isSaving = false;
     fixtures.cacheClearer.isClearing = false;
@@ -41,8 +50,8 @@ describe('CacheClearer', () => {
 
   describe('Basic Cache Clearing', () => {
     it('should clear cache successfully', async () => {
-      // First ensure we have a cache
-      await fixtures.indexer.indexAll(true);
+      // Ensure we have a cache (reindex only if needed)
+      await ensureIndexed();
       
       // Verify cache exists
       expect(fixtures.cache.getVectorStore().length).toBeGreaterThan(0);
@@ -56,8 +65,8 @@ describe('CacheClearer', () => {
     });
     
     it('should empty vectorStore and fileHashes', async () => {
-      // Create some cache
-      await fixtures.indexer.indexAll(true);
+      // Ensure we have a cache (reindex only if needed)
+      await ensureIndexed();
       
       // Clear
       await fixtures.cacheClearer.execute();
@@ -68,8 +77,8 @@ describe('CacheClearer', () => {
     });
     
     it('should delete cache directory', async () => {
-      // Create cache
-      await fixtures.indexer.indexAll(true);
+      // Ensure we have a cache (reindex only if needed)
+      await ensureIndexed();
       
       // Verify cache directory exists
       await expect(fs.access(fixtures.config.cacheDirectory)).resolves.not.toThrow();
@@ -104,8 +113,8 @@ describe('CacheClearer', () => {
     });
     
     it('should allow clear after indexing completes', async () => {
-      // Complete indexing
-      await fixtures.indexer.indexAll(true);
+      // Ensure indexed (reindex only if needed)
+      await ensureIndexed();
       expect(fixtures.indexer.isIndexing).toBe(false);
       
       // Clear should work
@@ -129,8 +138,8 @@ describe('CacheClearer', () => {
     });
     
     it('should allow clear after save completes', async () => {
-      // Index first
-      await fixtures.indexer.indexAll(true);
+      // Ensure indexed (reindex only if needed)
+      await ensureIndexed();
       
       // isSaving should be false after indexing
       expect(fixtures.cache.isSaving).toBe(false);
@@ -143,8 +152,8 @@ describe('CacheClearer', () => {
 
   describe('Concurrent Clear Prevention', () => {
     it('should prevent multiple concurrent clears', async () => {
-      // Index first
-      await fixtures.indexer.indexAll(true);
+      // Ensure indexed (reindex only if needed)
+      await ensureIndexed();
       
       // Reset the isClearing flag
       fixtures.cacheClearer.isClearing = false;
@@ -172,8 +181,8 @@ describe('CacheClearer', () => {
     });
     
     it('should reset isClearing flag after completion', async () => {
-      // Index first
-      await fixtures.indexer.indexAll(true);
+      // Ensure indexed (reindex only if needed)
+      await ensureIndexed();
       
       expect(fixtures.cacheClearer.isClearing).toBe(false);
       
@@ -208,11 +217,20 @@ describe('Clear Cache Tool Handler', () => {
   
   beforeAll(async () => {
     fixtures = await createTestFixtures({ workerThreads: 2 });
+    // Index once for all tests in this suite
+    await fixtures.indexer.indexAll(true);
   });
   
   afterAll(async () => {
     await cleanupFixtures(fixtures);
   });
+  
+  // Helper to ensure cache is populated (reindex only if empty)
+  async function ensureIndexed() {
+    if (fixtures.cache.getVectorStore().length === 0) {
+      await fixtures.indexer.indexAll(true);
+    }
+  }
   
   beforeEach(async () => {
     fixtures.indexer.isIndexing = false;
@@ -233,8 +251,8 @@ describe('Clear Cache Tool Handler', () => {
 
   describe('Tool Handler', () => {
     it('should return success message on cleared cache', async () => {
-      // Index first
-      await fixtures.indexer.indexAll(true);
+      // Ensure indexed (reindex only if empty)
+      await ensureIndexed();
       
       const request = createMockRequest('c_clear_cache', {});
       const result = await ClearCacheFeature.handleToolCall(request, fixtures.cacheClearer);

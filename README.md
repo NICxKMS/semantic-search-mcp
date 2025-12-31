@@ -1,7 +1,7 @@
 # Smart Coding MCP
 
-[![npm version](https://img.shields.io/npm/v/smart-coding-mcp.svg)](https://www.npmjs.com/package/smart-coding-mcp)
-[![npm downloads](https://img.shields.io/npm/dm/smart-coding-mcp.svg)](https://www.npmjs.com/package/smart-coding-mcp)
+[![npm version](https://img.shields.io/npm/v/smart-semantic-search-mcp.svg)](https://www.npmjs.com/package/smart-semantic-search-mcp)
+[![npm downloads](https://img.shields.io/npm/dm/smart-semantic-search-mcp.svg)](https://www.npmjs.com/package/smart-semantic-search-mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18-green.svg)](https://nodejs.org/)
 
@@ -25,8 +25,10 @@ This MCP server solves that by indexing your codebase with AI embeddings. Your A
 
 **Performance**
 
+- GPU acceleration on Windows (DirectML) when available
 - Pre-indexed embeddings are faster than scanning files at runtime
-- Smart project detection skips dependencies automatically (node_modules, vendor, etc.)
+- Smart mtime-based change detection skips unchanged files
+- Hybrid BM25 + semantic search for best accuracy
 - Incremental updates - only re-processes changed files
 
 **Privacy**
@@ -40,13 +42,13 @@ This MCP server solves that by indexing your codebase with AI embeddings. Your A
 Install globally via npm:
 
 ```bash
-npm install -g smart-coding-mcp
+npm install -g smart-semantic-search-mcp
 ```
 
 To update to the latest version:
 
 ```bash
-npm update -g smart-coding-mcp
+npm update -g smart-semantic-search-mcp
 ```
 
 ## Configuration
@@ -68,8 +70,8 @@ Add the server configuration to the `mcpServers` object in your config file:
 ```json
 {
   "mcpServers": {
-    "smart-coding-mcp": {
-      "command": "smart-coding-mcp",
+    "smart-semantic-search-mcp": {
+      "command": "smart-semantic-search-mcp",
       "args": ["--workspace", "/absolute/path/to/your/project"]
     }
   }
@@ -81,12 +83,12 @@ Add the server configuration to the `mcpServers` object in your config file:
 ```json
 {
   "mcpServers": {
-    "smart-coding-mcp-project-a": {
-      "command": "smart-coding-mcp",
+    "smart-semantic-search-mcp-project-a": {
+      "command": "smart-semantic-search-mcp",
       "args": ["--workspace", "/path/to/project-a"]
     },
-    "smart-coding-mcp-project-b": {
-      "command": "smart-coding-mcp",
+    "smart-semantic-search-mcp-project-b": {
+      "command": "smart-semantic-search-mcp",
       "args": ["--workspace", "/path/to/project-b"]
     }
   }
@@ -116,8 +118,8 @@ Override configuration settings via environment variables in your MCP config:
 ```json
 {
   "mcpServers": {
-    "smart-coding-mcp": {
-      "command": "smart-coding-mcp",
+    "smart-semantic-search-mcp": {
+      "command": "smart-semantic-search-mcp",
       "args": ["--workspace", "/path/to/project"],
       "env": {
         "SMART_CODING_VERBOSE": "true",
@@ -152,6 +154,12 @@ Use after major refactoring or branch switches
 Useful when cache becomes corrupted or outdated
 ```
 
+**search_stats** - View codebase diagnostics
+
+```
+Returns: Chunk counts, file distribution, memory usage, configuration
+```
+
 ## How It Works
 
 The server indexes your code in four steps:
@@ -159,7 +167,7 @@ The server indexes your code in four steps:
 1. **Discovery**: Scans your project for source files
 2. **Chunking**: Breaks code into meaningful pieces (respecting function boundaries)
 3. **Embedding**: Converts each chunk to a vector using a local AI model
-4. **Storage**: Saves embeddings to `.smart-coding-cache/` for fast startup
+4. **Storage**: Saves embeddings to `.workspace-semantic-index-cache/` for fast startup
 
 When you search, your query is converted to the same vector format and compared against all code chunks using cosine similarity. The most relevant matches are returned.
 
@@ -198,25 +206,30 @@ Finds all try/catch blocks and error handling patterns.
 - AI model runs entirely on your machine
 - No network requests to external services
 - No telemetry or analytics
-- Cache stored locally in `.smart-coding-cache/`
+- Cache stored locally in `.workspace-semantic-index-cache/`
 
 ## Technical Details
 
 **Embedding Model**: all-MiniLM-L6-v2 via transformers.js
 
-- Fast inference (CPU-friendly)
+- Fast inference (CPU and GPU supported)
+- GPU acceleration via DirectML on Windows
 - Small model size (~100MB)
 - Good accuracy for code search
 
-**Vector Similarity**: Cosine similarity
+**Hybrid Search**: Combines multiple search strategies
 
-- Efficient comparison of embeddings
-- Normalized vectors for consistent scoring
+- Semantic search (cosine similarity)
+- BM25 keyword search (exact term matching)
+- Reciprocal Rank Fusion (RRF) to combine results
+- Query preprocessing (camelCase splitting, abbreviation expansion)
 
-**Hybrid Scoring**: Combines semantic similarity with exact text matching
+**Optimizations**:
 
-- Semantic weight: 0.7 (configurable)
-- Exact match boost: 1.5x (configurable)
+- Float32Array vectors (50% memory savings)
+- Hybrid mtime+size hash (10x faster change detection)
+- Lazy BM25 index building
+- O(1) file chunk removal via file index Map
 
 ## Research Background
 

@@ -3,5 +3,7 @@ node_modules/
 .DS_Store
 *.log
 .cache/
-.smart-coding-cache/
+.workspace-semantic-index-cache/
+test-data
 
+**.md

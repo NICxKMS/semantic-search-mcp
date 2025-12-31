@@ -14,8 +14,8 @@ Thank you for your interest in contributing! This document provides guidelines f
 
 ```bash
 # Fork and clone the repository
-git clone https://github.com/omar-haris/smart-coding-mcp.git
-cd smart-coding-mcp
+git clone https://github.com/omar-haris/smart-semantic-search-mcp.git
+cd smart-semantic-search-mcp
 
 # Install dependencies
 npm install
@@ -31,7 +31,16 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for detailed information about the modu
 Key directories:
 
 - `lib/` - Core libraries and utilities
+  - `cache.js` - Embeddings cache with Float32Array and file indexing
+  - `bm25.js` - BM25 keyword search and RRF fusion
+  - `query-preprocessor.js` - Query preprocessing (camelCase split, abbreviations)
+  - `gpu-detector.js` - DirectML GPU detection
+  - `tokenizer.js` - Token estimation utilities
+  - `utils.js` - Cosine similarity, hashing, chunking
 - `features/` - Pluggable feature modules
+  - `hybrid-search.js` - Semantic + BM25 hybrid search
+  - `index-codebase.js` - File discovery and indexing
+  - `clear-cache.js` - Cache management
 - `scripts/` - Utility scripts
 
 ## Development Guidelines
@@ -233,7 +242,7 @@ git push origin feature/your-feature-name
 ```bash
 # Test with a sample project
 cd /path/to/test/project
-node /path/to/smart-coding-mcp/index.js
+node /path/to/smart-semantic-search-mcp/index.js
 
 # In another terminal, send MCP requests
 ```
@@ -284,14 +293,26 @@ Before submitting a PR, verify:
 
 Looking for ideas? Consider implementing:
 
+- Cross-encoder re-ranking for high-precision queries
+- Tree-sitter AST-aware chunking
 - Code complexity analysis
 - Pattern detection and anti-pattern identification
 - Documentation generation
 - Refactoring suggestions
 - Test coverage analysis
 - Dependency graph visualization
-- Performance profiling integration
 - Multi-language translation support
+
+## Performance Guidelines
+
+When contributing, consider these performance best practices:
+
+- **Use Float32Array** for vectors instead of regular arrays (50% memory savings)
+- **Avoid JSON pretty-print** in production code (2x slower)
+- **Use Map for lookups** instead of array filtering (O(1) vs O(n))
+- **Lazy initialization** for expensive resources (like BM25 index)
+- **Batch operations** to minimize async overhead
+- **Preserve 100% accuracy** - avoid approximate algorithms unless explicitly requested
 
 ## Questions and Support
 

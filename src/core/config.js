@@ -1,7 +1,8 @@
 import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
-import { ProjectDetector } from "./project-detector.js";
+import { ProjectDetector } from "../project/detector.js";
+import { configLog as log } from "../utils/logger.js";
 
 const DEFAULT_CONFIG = {
   searchDirectory: ".",
@@ -42,32 +43,33 @@ const DEFAULT_CONFIG = {
     "r", "R", "lua", "vim", "pl", "pm"
   ],
   excludePatterns: [
-    "**/node_modules/**",
-    "**/dist/**",
-    "**/build/**",
-    "**/.git/**",
-    "**/coverage/**",
-    "**/.next/**",
-    "**/target/**",
-    "**/vendor/**",
-    "**/.smart-coding-cache/**"
+    // Gitignore-style patterns (no need for ** prefix/suffix)
+    "node_modules/",
+    "dist/",
+    "build/",
+    ".git/",
+    "coverage/",
+    ".next/",
+    "target/",
+    "vendor/",
+    ".workspace-semantic-index-cache/"
   ],
-  chunkSize: 25, // Lines per chunk (larger = fewer embeddings = faster indexing)
-  chunkOverlap: 5, // Overlap between chunks for context continuity
   batchSize: 100,
   maxFileSize: 1048576, // 1MB - skip files larger than this
   maxResults: 5,
   enableCache: true,
-  cacheDirectory: "./.smart-coding-cache",
+  cacheDirectory: "./.workspace-semantic-index-cache",
   watchFiles: false,
   verbose: false,
-  workerThreads: "auto", // "auto" = CPU cores - 1, or set a number
+  workerThreads: 1, // Number of worker processes (1 recommended with ONNX threading)
+  numThreads: 0, // ONNX intra-op threads: 0 = auto (all cores), or set specific number
   embeddingModel: "Xenova/all-MiniLM-L6-v2",
   semanticWeight: 0.7,
   exactMatchBoost: 1.5,
   smartIndexing: true,
   device: "auto", // "auto", "dml", "cpu"
-  dtype: "fp32" // "fp32", "fp16", "q8", "q4" - GPU precision
+  dtype: "fp32", // "fp32", "fp16", "q8", "q4" - GPU precision
+  embeddingBatchSize: 32 // Batch size for GPU embedding (1 = sequential, 32 = optimal for most GPUs)
 };
 
 let config = { ...DEFAULT_CONFIG };
@@ -82,11 +84,11 @@ export async function loadConfig(workspaceDir = null) {
       // Workspace mode: load config from workspace root
       baseDir = path.resolve(workspaceDir);
       configPath = path.join(baseDir, "config.json");
-      console.error(`[Config] Workspace mode: ${baseDir}`);
+      log.info(`Workspace mode: ${baseDir}`);
     } else {
-      // Server mode: load config from server directory
-      const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-      baseDir = path.resolve(scriptDir, '..');
+      // Server mode: use current working directory as base
+      // This works correctly for both npm run dev (src/) and npm run start (dist/)
+      baseDir = process.cwd();
       configPath = path.join(baseDir, "config.json");
     }
     
@@ -96,9 +98,9 @@ export async function loadConfig(workspaceDir = null) {
       userConfig = JSON.parse(configData);
     } catch (configError) {
       if (workspaceDir) {
-        console.error(`[Config] No config.json in workspace, using defaults`);
+        log.info(`No config.json in workspace, using defaults`);
       } else {
-        console.error(`[Config] No config.json found: ${configError.message}`);
+        log.info(`No config.json found: ${configError.message}`);
       }
     }
     
@@ -107,7 +109,7 @@ export async function loadConfig(workspaceDir = null) {
     // Set workspace-specific directories
     if (workspaceDir) {
       config.searchDirectory = baseDir;
-      config.cacheDirectory = path.join(baseDir, ".smart-coding-cache");
+      config.cacheDirectory = path.join(baseDir, ".workspace-semantic-index-cache");
     } else {
       config.searchDirectory = path.resolve(baseDir, config.searchDirectory);
       config.cacheDirectory = path.resolve(baseDir, config.cacheDirectory);
@@ -128,17 +130,17 @@ export async function loadConfig(workspaceDir = null) {
           ...userPatterns
         ];
         
-        console.error(`[Config] Smart indexing: ${detectedTypes.join(', ')}`);
-        console.error(`[Config] Applied ${smartPatterns.length} smart ignore patterns`);
+        log.info(`Smart indexing: ${detectedTypes.join(', ')}`);
+        log.info(`Applied ${smartPatterns.length} smart ignore patterns`);
       } else {
-        console.error("[Config] No project markers detected, using default patterns");
+        log.info("No project markers detected, using default patterns");
       }
     }
     
-    console.error("[Config] Loaded configuration from config.json");
+    log.info("Loaded configuration from config.json");
   } catch (error) {
-    console.error("[Config] Using default configuration (config.json not found or invalid)");
-    console.error(`[Config] Error: ${error.message}`);
+    log.warn("Using default configuration (config.json not found or invalid)");
+    log.info(`Error: ${error.message}`);
   }
   
   // Apply environment variable overrides (prefix: SMART_CODING_) with validation
@@ -154,7 +156,7 @@ export async function loadConfig(workspaceDir = null) {
     if (!isNaN(value) && value > 0 && value <= 1000) {
       config.batchSize = value;
     } else {
-      console.error(`[Config] Invalid SMART_CODING_BATCH_SIZE: ${process.env.SMART_CODING_BATCH_SIZE}, using default`);
+      log.info(`Invalid SMART_CODING_BATCH_SIZE: ${process.env.SMART_CODING_BATCH_SIZE}, using default`);
     }
   }
   
@@ -163,16 +165,7 @@ export async function loadConfig(workspaceDir = null) {
     if (!isNaN(value) && value > 0) {
       config.maxFileSize = value;
     } else {
-      console.error(`[Config] Invalid SMART_CODING_MAX_FILE_SIZE: ${process.env.SMART_CODING_MAX_FILE_SIZE}, using default`);
-    }
-  }
-  
-  if (process.env.SMART_CODING_CHUNK_SIZE !== undefined) {
-    const value = parseInt(process.env.SMART_CODING_CHUNK_SIZE, 10);
-    if (!isNaN(value) && value > 0 && value <= 100) {
-      config.chunkSize = value;
-    } else {
-      console.error(`[Config] Invalid SMART_CODING_CHUNK_SIZE: ${process.env.SMART_CODING_CHUNK_SIZE}, using default`);
+      log.info(`Invalid SMART_CODING_MAX_FILE_SIZE: ${process.env.SMART_CODING_MAX_FILE_SIZE}, using default`);
     }
   }
   
@@ -181,7 +174,7 @@ export async function loadConfig(workspaceDir = null) {
     if (!isNaN(value) && value > 0 && value <= 100) {
       config.maxResults = value;
     } else {
-      console.error(`[Config] Invalid SMART_CODING_MAX_RESULTS: ${process.env.SMART_CODING_MAX_RESULTS}, using default`);
+      log.info(`Invalid SMART_CODING_MAX_RESULTS: ${process.env.SMART_CODING_MAX_RESULTS}, using default`);
     }
   }
   
@@ -204,7 +197,7 @@ export async function loadConfig(workspaceDir = null) {
     if (!isNaN(value) && value >= 0 && value <= 1) {
       config.semanticWeight = value;
     } else {
-      console.error(`[Config] Invalid SMART_CODING_SEMANTIC_WEIGHT: ${process.env.SMART_CODING_SEMANTIC_WEIGHT}, using default (must be 0-1)`);
+      log.info(`Invalid SMART_CODING_SEMANTIC_WEIGHT: ${process.env.SMART_CODING_SEMANTIC_WEIGHT}, using default (must be 0-1)`);
     }
   }
   
@@ -213,7 +206,7 @@ export async function loadConfig(workspaceDir = null) {
     if (!isNaN(value) && value >= 0) {
       config.exactMatchBoost = value;
     } else {
-      console.error(`[Config] Invalid SMART_CODING_EXACT_MATCH_BOOST: ${process.env.SMART_CODING_EXACT_MATCH_BOOST}, using default`);
+      log.info(`Invalid SMART_CODING_EXACT_MATCH_BOOST: ${process.env.SMART_CODING_EXACT_MATCH_BOOST}, using default`);
     }
   }
   
@@ -221,7 +214,7 @@ export async function loadConfig(workspaceDir = null) {
     const value = process.env.SMART_CODING_EMBEDDING_MODEL.trim();
     if (value.length > 0) {
       config.embeddingModel = value;
-      console.error(`[Config] Using custom embedding model: ${value}`);
+      log.info(`Using custom embedding model: ${value}`);
     }
   }
   
@@ -234,7 +227,7 @@ export async function loadConfig(workspaceDir = null) {
       if (!isNaN(numValue) && numValue >= 1 && numValue <= 32) {
         config.workerThreads = numValue;
       } else {
-        console.error(`[Config] Invalid SMART_CODING_WORKER_THREADS: ${value}, using default (must be 'auto' or 1-32)`);
+        log.info(`Invalid SMART_CODING_WORKER_THREADS: ${value}, using default (must be 'auto' or 1-32)`);
       }
     }
   }

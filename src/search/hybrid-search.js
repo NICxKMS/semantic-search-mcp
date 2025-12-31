@@ -1,0 +1,448 @@
+import path from "path";
+import { cosineSimilarity, cosineSimilarityWithNorm } from "../utils/vector-math.js";
+import { preprocessQuery, splitCodeIdentifiers, detectQueryIntent } from "./query-preprocessor.js";
+import { BM25, weightedScoreFusion } from "./bm25.js";
+import { SIMPLE_SYMBOL_PATTERNS } from "./symbol-patterns.js";
+import { searchLog as log } from "../utils/logger.js";
+
+// Use pre-compiled patterns from shared module (Fix #7: avoid creating per search)
+const SYMBOL_PATTERNS = SIMPLE_SYMBOL_PATTERNS;
+
+/**
+ * Simple LRU cache for query embeddings
+ * Prevents re-computing embeddings for repeated queries
+ */
+class QueryEmbeddingCache {
+  constructor(maxSize = 100) {
+    this.maxSize = maxSize;
+    this.cache = new Map(); // Map preserves insertion order
+  }
+
+  get(query) {
+    const entry = this.cache.get(query);
+    if (entry) {
+      // Move to end (most recently used)
+      this.cache.delete(query);
+      this.cache.set(query, entry);
+      return entry;
+    }
+    return null;
+  }
+
+  set(query, embedding) {
+    // Evict oldest if at capacity
+    if (this.cache.size >= this.maxSize) {
+      const oldest = this.cache.keys().next().value;
+      this.cache.delete(oldest);
+    }
+    this.cache.set(query, embedding);
+  }
+
+  clear() {
+    this.cache.clear();
+  }
+
+  get size() {
+    return this.cache.size;
+  }
+}
+
+export class HybridSearch {
+  constructor(processor, cache, config) {
+    this.processor = processor;  // EmbeddingProcessor instance
+    this.cache = cache;
+    this.config = config;
+    this.bm25 = null;  // Lazy-initialized BM25 index
+    this.lastVectorStoreSize = 0;  // Track for index rebuild
+    
+    // Query embedding cache for repeated queries
+    this.queryCache = new QueryEmbeddingCache(config.queryCacheSize || 100);
+    this.useQueryCache = config.useQueryCache !== false; // default: true
+  }
+
+  /**
+   * Build/rebuild BM25 index if needed
+   */
+  ensureBM25Index() {
+    const vectorStore = this.cache.getVectorStore();
+    
+    // Rebuild if store size changed (new chunks added/removed)
+    if (!this.bm25 || vectorStore.length !== this.lastVectorStoreSize) {
+      this.bm25 = new BM25();
+      const documents = vectorStore.map(chunk => chunk.content);
+      this.bm25.index(documents);
+      this.lastVectorStoreSize = vectorStore.length;
+    }
+  }
+
+  async search(query, maxResults, options = {}) {
+    const startTime = Date.now();
+    
+    // Input validation
+    if (!query || typeof query !== 'string' || !query.trim()) {
+      return {
+        results: [],
+        message: "Please provide a search query.",
+        diagnostics: null
+      };
+    }
+    
+    // Clamp maxResults to reasonable bounds
+    const max = Math.min(Math.max(1, maxResults || this.config.maxResults || 10), 100);
+    
+    const vectorStore = this.cache.getVectorStore();
+    
+    if (vectorStore.length === 0) {
+      return {
+        results: [],
+        message: "No code has been indexed yet. Please wait for initial indexing to complete.",
+        diagnostics: null
+      };
+    }
+
+    // === Fix #1: Pre-build chunk → index Map for O(1) lookup ===
+    const chunkToIndex = new Map();
+    for (let i = 0; i < vectorStore.length; i++) {
+      chunkToIndex.set(vectorStore[i], i);
+    }
+
+    // === Optional file type filtering ===
+    let searchableStore = vectorStore;
+    let filteredCount = 0;
+    
+    if (options.fileTypes && options.fileTypes.length > 0) {
+      const allowedExts = new Set(options.fileTypes.map(ext => ext.startsWith('.') ? ext : `.${ext}`));
+      searchableStore = vectorStore.filter(chunk => {
+        const ext = path.extname(chunk.file);
+        return allowedExts.has(ext);
+      });
+      filteredCount = vectorStore.length - searchableStore.length;
+    }
+
+    if (searchableStore.length === 0) {
+      return {
+        results: [],
+        message: `No code found matching file types: ${options.fileTypes?.join(', ')}`,
+        diagnostics: null
+      };
+    }
+
+    // Ensure BM25 index is up to date
+    this.ensureBM25Index();
+
+    // === Query Intent Detection ===
+    const intentResult = detectQueryIntent(query);
+    const { adjustments } = intentResult;
+
+    // Preprocess query for better code search
+    const processedQuery = preprocessQuery(query, this.config);
+    
+    // Generate query embedding with preprocessed query (using cache if available)
+    let queryVector = null;
+    let queryNorm = null;
+    
+    // Check query cache first
+    if (this.useQueryCache) {
+      const cached = this.queryCache.get(processedQuery);
+      if (cached) {
+        queryVector = cached.vector;
+        queryNorm = cached.norm;
+        log.debug(`[Search] Query cache hit: "${query.substring(0, 30)}${query.length > 30 ? '...' : ''}"`);        
+      }
+    }
+    
+    // Compute embedding if not cached
+    if (!queryVector) {
+      const result = await this.processor.embedSingle(processedQuery);
+      queryVector = result.vector;
+      queryNorm = result.norm;
+      
+      // Cache it for future queries
+      if (this.useQueryCache) {
+        this.queryCache.set(processedQuery, { vector: queryVector, norm: queryNorm });
+      }
+    }
+    
+    // Also prepare query terms for keyword matching
+    const queryTerms = splitCodeIdentifiers(query).split(/\s+/).filter(t => t.length > 2);
+
+    // === Fix #8: Pre-compute query lowercase (was repeated per chunk) ===
+    const lowerQuery = query.toLowerCase();
+
+    // Create index mapping using O(1) lookup (Fix #1)
+    const indexMap = searchableStore.map((chunk, filteredIdx) => {
+      const originalIdx = chunkToIndex.get(chunk);  // O(1) instead of O(n)!
+      return { filteredIdx, originalIdx, chunk };
+    });
+
+    // === Fix #2: Pre-build originalIdx → mapping Map ===
+    const origToMapping = new Map();
+    for (const m of indexMap) {
+      origToMapping.set(m.originalIdx, m);
+    }
+
+    // === Stage 1: Semantic Search (using pre-computed norms for 30% speedup) ===
+    const semanticResults = indexMap.map(({ filteredIdx, originalIdx, chunk }) => {
+      // Use pre-computed norms if available, fallback to regular cosine
+      const score = chunk.norm 
+        ? cosineSimilarityWithNorm(queryVector, chunk.vector, queryNorm, chunk.norm)
+        : cosineSimilarity(queryVector, chunk.vector);
+      return { index: originalIdx, filteredIdx, score, semanticScore: score };
+    }).sort((a, b) => b.score - a.score).slice(0, 100);
+
+    // === Stage 2: BM25 Keyword Search ===
+    const bm25Results = this.bm25.search(query, 100);
+    
+    // === Fix #3: Filter BM25 using O(1) Map lookup ===
+    const bm25Filtered = bm25Results
+      .filter(r => origToMapping.has(r.index))  // O(1) instead of O(n)!
+      .map(r => {
+        const mapping = origToMapping.get(r.index);  // O(1) instead of O(n)!
+        return { ...r, filteredIdx: mapping.filteredIdx, bm25Score: r.score };
+      });
+
+    // === Stage 3: Intent-Aware Score Fusion ===
+    // Use the detected query intent to weight semantic vs BM25 results
+    // This makes exact identifier searches prioritize BM25, conceptual queries prioritize semantic
+    const semanticWeight = adjustments.semanticWeight;
+    
+    // weightedScoreFusion expects semantic results first, BM25 second
+    // semanticWeight is the weight for semantic (adjustments.semanticWeight from intent detection)
+    const fusedResults = weightedScoreFusion(semanticResults, bm25Filtered, semanticWeight);
+
+    // === Fix #4: Pre-build score lookup Maps ===
+    const semResultMap = new Map(semanticResults.map(r => [r.index, r]));
+    const bm25ResultMap = new Map(bm25Filtered.map(r => [r.index, r]));
+
+    // === Fix #5: Pre-compute maxBM25 once ===
+    const maxBM25 = bm25Results.length > 0 
+      ? Math.max(...bm25Results.map(r => r.score)) 
+      : 0.001;
+
+    // Get chunks and apply additional scoring boosts
+    const scoredChunks = fusedResults.slice(0, maxResults * 2).map(({ index, score: rrfScore }) => {
+      const chunk = vectorStore[index];
+      let score = rrfScore;
+      
+      // O(1) lookups instead of O(n) find()
+      const semResult = semResultMap.get(index);
+      const bm25Result = bm25ResultMap.get(index);
+      
+      const semanticScore = semResult?.semanticScore || 0;
+      const bm25ScoreNorm = bm25Result ? (bm25Result.bm25Score / maxBM25) : 0;
+      
+      const lowerContent = chunk.content.toLowerCase();
+      
+      // Track match reasons for explanation
+      const matchReasons = [];
+      
+      // Exact phrase match boost (adjusted by intent)
+      let hasExactMatch = false;
+      if (lowerContent.includes(lowerQuery)) {
+        score += adjustments.exactMatchBoost * 0.05;
+        hasExactMatch = true;
+        matchReasons.push(`exact phrase "${query}"`);
+      }
+      
+      // Symbol name matching boost (using pre-compiled patterns)
+      let hasSymbolMatch = false;
+      for (const pattern of SYMBOL_PATTERNS) {
+        pattern.lastIndex = 0;  // Reset regex state
+        let match;
+        while ((match = pattern.exec(chunk.content)) !== null) {
+          const symbolName = match[1].toLowerCase();
+          const symbolWords = splitCodeIdentifiers(symbolName).split(/\s+/);
+          
+          for (const term of queryTerms) {
+            if (symbolWords.some(sw => sw.includes(term) || term.includes(sw))) {
+              score += 0.02;
+              hasSymbolMatch = true;
+              if (!matchReasons.some(r => r.includes('symbol'))) {
+                matchReasons.push(`symbol "${match[1]}"`);
+              }
+              break;
+            }
+          }
+        }
+      }
+      
+      // Build explanation (O(1) lookups via Maps)
+      const semRank = semResult ? semanticResults.indexOf(semResult) + 1 : 0;
+      const bm25Rank = bm25Result ? bm25Filtered.indexOf(bm25Result) + 1 : 0;
+      
+      return { 
+        ...chunk, 
+        score, 
+        rrfScore,
+        // Explanation data
+        _explanation: {
+          semanticScore: (semanticScore * 100).toFixed(1),
+          semanticRank: semRank || 'N/A',
+          bm25Rank: bm25Rank || 'N/A',
+          bm25Score: (bm25ScoreNorm * 100).toFixed(1),
+          hasExactMatch,
+          hasSymbolMatch,
+          matchReasons,
+          intent: intentResult.intent
+        }
+      };
+    });
+
+    // Final sort
+    scoredChunks.sort((a, b) => b.score - a.score);
+    
+    // === Stage 4: Deduplication ===
+    // Remove overlapping chunks from same file (keep highest scoring)
+    const deduped = [];
+    const seenRanges = new Map(); // file -> array of [start, end] ranges
+    
+    for (const chunk of scoredChunks) {
+      const fileRanges = seenRanges.get(chunk.file) || [];
+      
+      // Check if this chunk overlaps with any existing range
+      const overlaps = fileRanges.some(([start, end]) => {
+        return !(chunk.endLine < start || chunk.startLine > end);
+      });
+      
+      if (!overlaps) {
+        deduped.push(chunk);
+        fileRanges.push([chunk.startLine, chunk.endLine]);
+        seenRanges.set(chunk.file, fileRanges);
+        
+        if (deduped.length >= maxResults) break;
+      }
+    }
+    
+    const results = deduped;
+
+    const searchTime = Date.now() - startTime;
+
+    return { 
+      results, 
+      message: null,
+      diagnostics: {
+        query: query,
+        processedQuery: processedQuery,
+        intent: intentResult.intent,
+        intentConfidence: intentResult.confidence,
+        chunksSearched: searchableStore.length,
+        chunksFiltered: filteredCount,
+        searchTimeMs: searchTime,
+        queryCacheSize: this.queryCache.size
+      }
+    };
+  }
+
+  /**
+   * Clear the query embedding cache
+   * Call this when the index changes significantly
+   */
+  clearQueryCache() {
+    this.queryCache.clear();
+    log.debug('[Search] Query cache cleared');
+  }
+
+  formatResults(results, diagnostics = null) {
+    if (results.length === 0) {
+      return "No matching code found for your query.";
+    }
+
+    let output = '';
+    
+    // Optional diagnostics header
+    if (diagnostics) {
+      output += `> **Search:** ${diagnostics.chunksSearched} chunks in ${diagnostics.searchTimeMs}ms`;
+      if (diagnostics.intent !== 'mixed') {
+        output += ` | Intent: ${diagnostics.intent}`;
+      }
+      output += '\n\n';
+    }
+
+    output += results.map((r, idx) => {
+      const relPath = path.relative(this.config.searchDirectory, r.file);
+      const exp = r._explanation;
+      
+      // Build match reason string
+      let matchInfo = '';
+      if (exp) {
+        const parts = [];
+        parts.push(`${exp.semanticScore}% semantic`);
+        if (exp.bm25Rank !== 'N/A') {
+          parts.push(`BM25 #${exp.bm25Rank}`);
+        }
+        if (exp.hasExactMatch) {
+          parts.push('exact match');
+        }
+        if (exp.hasSymbolMatch) {
+          parts.push('symbol match');
+        }
+        matchInfo = `\n> ${parts.join(' | ')}`;
+      }
+      
+      return `## Result ${idx + 1} (Relevance: ${(r.score * 100).toFixed(1)}%)${matchInfo}\n` +
+             `**File:** \`${relPath}\`\n` +
+             `**Lines:** ${r.startLine}-${r.endLine}\n\n` +
+             "```" + path.extname(r.file).slice(1) + "\n" +
+             r.content + "\n" +
+             "```\n";
+    }).join("\n");
+
+    return output;
+  }
+}
+
+// MCP Tool definition for this feature
+export function getToolDefinition(config) {
+  return {
+    name: "a_semantic_search",
+    description: "Performs intelligent hybrid code search combining semantic understanding with BM25 keyword matching. Uses query intent detection to optimize for exact function names vs conceptual queries. Returns relevant code with explanations of why each result matched.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { 
+          type: "string", 
+          description: "Search query - can be natural language (e.g., 'where do we handle user login') or exact identifiers (e.g., 'getUserById')" 
+        },
+        maxResults: {
+          type: "number",
+          description: "Maximum number of results to return (default: from config)",
+          default: config.maxResults
+        },
+        fileTypes: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional file extensions to filter by (e.g., ['js', 'ts'])"
+        }
+      },
+      required: ["query"]
+    },
+    annotations: {
+      title: "Semantic Code Search",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
+    }
+  };
+}
+
+// Tool handler
+export async function handleToolCall(request, hybridSearch) {
+  const query = request.params.arguments.query;
+  const maxResults = request.params.arguments.maxResults || hybridSearch.config.maxResults;
+  const fileTypes = request.params.arguments.fileTypes || null;
+  
+  const { results, message, diagnostics } = await hybridSearch.search(query, maxResults, { fileTypes });
+  
+  if (message) {
+    return {
+      content: [{ type: "text", text: message }]
+    };
+  }
+
+  const formattedText = hybridSearch.formatResults(results, diagnostics);
+  
+  return {
+    content: [{ type: "text", text: formattedText }]
+  };
+}

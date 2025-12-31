@@ -1,0 +1,44 @@
+import { resolveDevice } from './detector.js';
+import { CpuEmbeddingProcessor } from './cpu-processor.js';
+import { GpuEmbeddingProcessor } from './gpu-processor.js';
+import { embeddingLog as log } from '../utils/logger.js';
+
+// Re-export classes for direct access if needed
+export { EmbeddingProcessor } from './processor.js';
+export { CpuEmbeddingProcessor } from './cpu-processor.js';
+export { GpuEmbeddingProcessor } from './gpu-processor.js';
+
+/**
+ * Factory function to create the appropriate embedding processor
+ * Abstracts away all device detection and initialization differences
+ * 
+ * @param {object} config - Configuration object with device, embeddingModel, etc.
+ * @returns {Promise<import('./embedding-processor.js').EmbeddingProcessor>} Initialized processor
+ */
+export async function createProcessor(config) {
+  // Resolve device (auto → dml or cpu)
+  const device = await resolveDevice(config.device || 'auto');
+  
+  // Store resolved device in config for downstream use
+  config.device = device;
+  
+  log.info(`Creating ${device === 'cpu' ? 'CPU' : 'GPU'} processor...`);
+  
+  // Create appropriate processor
+  let processor;
+  if (device === 'cpu') {
+    processor = new CpuEmbeddingProcessor(config);
+  } else {
+    processor = new GpuEmbeddingProcessor(config);
+  }
+  
+  // Initialize the model
+  await processor.initialize();
+  
+  // Warmup to reduce first-query latency
+  const warmupStart = Date.now();
+  await processor.warmup();
+  log.withTime('Warmup complete', Date.now() - warmupStart);
+  
+  return processor;
+}

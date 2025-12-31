@@ -3,29 +3,35 @@
  * Provides shared setup, teardown, and mock utilities
  */
 
-import { loadConfig } from '../lib/config.js';
-import { EmbeddingsCache } from '../lib/cache.js';
-import { CodebaseIndexer } from '../features/index-codebase.js';
-import { CacheClearer } from '../features/clear-cache.js';
-import { HybridSearch } from '../features/hybrid-search.js';
-import { pipeline } from '@xenova/transformers';
+import { loadConfig } from '../src/core/config.js';
+import { EmbeddingsCache } from '../src/core/cache.js';
+import { CodebaseIndexer } from '../src/indexing/indexer.js';
+import { CacheClearer } from '../src/tools/clear-cache.js';
+import { HybridSearch } from '../src/search/hybrid-search.js';
+import { createProcessor } from '../src/embedding/index.js';
 import fs from 'fs/promises';
 import path from 'path';
 
-// Cached embedder instance (shared across tests for speed)
-let sharedEmbedder = null;
+// Cached processor instance (shared across tests for speed)
+let sharedProcessor = null;
 
 /**
- * Get or initialize the shared embedder instance
+ * Get or initialize the shared processor instance
  * Loading the model once and reusing saves significant time
  */
-export async function getEmbedder(config) {
-  if (!sharedEmbedder) {
+export async function getProcessor(config) {
+  if (!sharedProcessor) {
     console.log('[TestHelper] Loading embedding model (first time)...');
-    sharedEmbedder = await pipeline('feature-extraction', config.embeddingModel);
-    console.log('[TestHelper] Embedding model loaded');
+    sharedProcessor = await createProcessor(config);
+    console.log(`[TestHelper] Processor ready: ${sharedProcessor.getDescription()}`);
   }
-  return sharedEmbedder;
+  return sharedProcessor;
+}
+
+// Legacy alias for backward compatibility
+export async function getEmbedder(config) {
+  const processor = await getProcessor(config);
+  return processor.getEmbedder();
 }
 
 /**
@@ -40,18 +46,18 @@ export async function createTestFixtures(options = {}) {
   if (options.verbose !== undefined) config.verbose = options.verbose;
   if (options.workerThreads !== undefined) config.workerThreads = options.workerThreads;
   
-  const embedder = await getEmbedder(config);
+  const processor = await getProcessor(config);
   
   const cache = new EmbeddingsCache(config);
   await cache.load();
   
-  const indexer = new CodebaseIndexer(embedder, cache, config, null);
-  const cacheClearer = new CacheClearer(embedder, cache, config, indexer);
-  const hybridSearch = new HybridSearch(embedder, cache, config);
+  const indexer = new CodebaseIndexer(processor, cache, config, null);
+  const cacheClearer = new CacheClearer(processor, cache, config, indexer);
+  const hybridSearch = new HybridSearch(processor, cache, config);
   
   return {
     config,
-    embedder,
+    processor,
     cache,
     indexer,
     cacheClearer,

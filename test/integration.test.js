@@ -15,8 +15,8 @@ import {
   createMockRequest,
   measureTime 
 } from './helpers.js';
-import * as IndexCodebaseFeature from '../features/index-codebase.js';
-import * as ClearCacheFeature from '../features/clear-cache.js';
+import * as IndexCodebaseFeature from '../src/indexing/indexer.js';
+import * as ClearCacheFeature from '../src/tools/clear-cache.js';
 
 describe('Concurrent Indexing', () => {
   let fixtures;

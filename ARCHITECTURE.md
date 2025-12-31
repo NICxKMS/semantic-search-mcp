@@ -5,7 +5,7 @@ This document outlines the modular architecture of Smart Coding MCP.
 ## Directory Structure
 
 ```
-smart-coding-mcp/
+smart-semantic-search-mcp/
 ├── index.js                    # Main entry point, MCP server setup
 ├── package.json                # Package configuration
 ├── config.json                 # User configuration
@@ -16,12 +16,17 @@ smart-coding-mcp/
 │
 ├── lib/                        # Core libraries
 │   ├── config.js              # Configuration loader
-│   ├── cache.js               # Embeddings cache management
-│   └── utils.js               # Shared utilities (chunking, similarity)
+│   ├── cache.js               # Embeddings cache with file indexing
+│   ├── utils.js               # Shared utilities (chunking, similarity)
+│   ├── bm25.js                # BM25 keyword search + RRF fusion
+│   ├── query-preprocessor.js  # Query preprocessing (camelCase, abbreviations)
+│   ├── gpu-detector.js        # DirectML GPU detection
+│   ├── tokenizer.js           # Token estimation for chunking
+│   └── embedding-worker.js    # Worker thread for parallel embedding
 │
 ├── features/                   # Pluggable features
-│   ├── hybrid-search.js       # Semantic search feature
-│   ├── index-codebase.js      # Code indexing feature
+│   ├── hybrid-search.js       # Semantic + BM25 hybrid search
+│   ├── index-codebase.js      # Code indexing with worker threads
 │   └── clear-cache.js         # Cache management feature
 │
 └── scripts/                    # Utility scripts
@@ -46,8 +51,9 @@ smart-coding-mcp/
 ### lib/cache.js
 
 - **EmbeddingsCache** class
-- Manages persistence of embedding vectors
-- File hash tracking for change detection
+- Manages persistence of embedding vectors (Float32Array)
+- File hash tracking with hybrid mtime+content hash
+- File index Map for O(1) chunk removal
 - Load/save operations for disk cache
 
 ### lib/utils.js
@@ -56,19 +62,40 @@ smart-coding-mcp/
 - **hashContent()** - MD5 hashing for change detection
 - **smartChunk()** - Language-aware code chunking
 
+### lib/bm25.js
+
+- **BM25** class - Keyword search with term frequency scoring
+- **tokenize()** - Code-aware tokenization (camelCase, snake_case)
+- **reciprocalRankFusion()** - Combine multiple search rankings
+
+### lib/query-preprocessor.js
+
+- **preprocessQuery()** - Main preprocessing function
+- **splitCodeIdentifiers()** - camelCase/snake_case splitting
+- **expandAbbreviations()** - Common code abbreviation expansion
+- E5/BGE model prefix support
+
+### lib/gpu-detector.js
+
+- GPU detection for DirectML (Windows)
+- Worker thread compatibility checks
+
 ### features/hybrid-search.js
 
 - **HybridSearch** class
-- Combines semantic and exact matching
-- Weighted scoring algorithm
-- Result formatting with relevance scores
-- MCP tool: `semantic_search`
+- Combines semantic search with BM25 keyword search
+- Reciprocal Rank Fusion (RRF) for result combination
+- Query preprocessing integration
+- Symbol name matching boost
+- MCP tool: `a_semantic_search`
 
 ### features/index-codebase.js
 
 - **CodebaseIndexer** class
-- File discovery via glob patterns
-- Incremental indexing
+- File discovery via fdir (fast directory traversal)
+- Two-phase hash (mtime+size, then content)
+- Worker thread pool for parallel embedding
+- GPU and ONNX threading support
 - File watcher for real-time updates
 - MCP tool: `index_codebase`
 
@@ -166,11 +193,15 @@ The feature will automatically:
 ```
 User code files
     ↓
-glob pattern matching
+fdir pattern matching (fast discovery)
     ↓
-smartChunk() - split into chunks
+preFilterFiles() - mtime+size hash check (skip unchanged)
     ↓
-embedder - generate vectors
+fs.readFile() - only read changed files
+    ↓
+smartChunk() - split into semantic chunks
+    ↓
+embedder (GPU/CPU) - generate Float32Array vectors
     ↓
 EmbeddingsCache - store in memory + disk
 ```
@@ -180,13 +211,21 @@ EmbeddingsCache - store in memory + disk
 ```
 User query
     ↓
-embedder - query to vector
+preprocessQuery() - camelCase split, abbreviations
     ↓
-cosineSimilarity() - score all chunks
+┌─────────────────────────────────────────┐
+│              Parallel Search            │
+│  ┌──────────────┬────────────────────┐  │
+│  │   Semantic   │       BM25         │  │
+│  │   (vectors)  │    (keywords)      │  │
+│  └──────────────┴────────────────────┘  │
+└─────────────────────────────────────────┘
     ↓
-exact match boost - adjust scores
+ReciprocalRankFusion() - combine rankings
     ↓
-sort and filter - top N results
+symbol name boost - adjust scores
+    ↓
+sort and limit - top N results
     ↓
 format output - markdown with syntax highlighting
 ```
@@ -196,8 +235,9 @@ format output - markdown with syntax highlighting
 ### Caching Strategy
 
 - **First Run**: Download model (~90MB), index all files, save cache
-- **Subsequent Runs**: Load cache from disk, only index changed files
+- **Subsequent Runs**: Load cache from disk, quick mtime check skips unchanged
 - **File Changes**: Incremental updates via file watcher
+- **Hash Format**: `mtime:size:content_md5` for fast change detection
 
 ### Memory Usage
 
@@ -205,15 +245,18 @@ Approximate memory usage:
 
 - Base (Node.js + libraries): ~50MB
 - Embedding model: ~100MB
-- Vector store: ~10KB per code chunk
-- Example: 1000 files × 20 chunks/file = ~200MB
+- Vector store: ~5KB per chunk (Float32Array = 50% savings)
+- BM25 index: ~2KB per chunk (lazy built)
+- Example: 1000 files × 20 chunks/file = ~140MB
 
 ### Optimization Tips
 
+- GPU mode (DirectML) for faster embedding on Windows
 - Reduce `chunkSize` for large codebases
 - Disable `watchFiles` if not needed
 - Use `excludePatterns` aggressively
 - Limit `fileExtensions` to relevant types
+- Set `workerThreads: 1` for simpler debugging
 
 ## Future Feature Ideas
 

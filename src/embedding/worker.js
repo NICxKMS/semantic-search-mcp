@@ -1,5 +1,17 @@
+/**
+ * Embedding Worker Thread
+ * 
+ * ARCHITECTURE NOTE: This worker duplicates some logic from EmbeddingProcessor.
+ * This is INTENTIONAL — worker threads must be self-contained and cannot share
+ * objects with the main thread. The embedder and processing logic cannot be
+ * imported from the processor classes because:
+ * 1. Workers run in isolated V8 contexts
+ * 2. Complex objects (like the embedder) cannot be serialized via postMessage
+ * 3. Each worker must initialize its own model instance
+ */
 import { parentPort, workerData } from "worker_threads";
-import { pipeline } from "@xenova/transformers";
+import { pipeline } from "@huggingface/transformers";
+import { computeVectorNorm } from "../utils/vector-math.js";
 
 let embedder = null;
 
@@ -23,12 +35,18 @@ async function processChunks(chunks) {
   for (const chunk of chunks) {
     try {
       const output = await embedder(chunk.text, { pooling: "mean", normalize: true });
+      const vector = new Float32Array(output.data);
+      
+      // Use shared utility for norm computation
+      const norm = computeVectorNorm(vector);
+      
       results.push({
         file: chunk.file,
         startLine: chunk.startLine,
         endLine: chunk.endLine,
         content: chunk.text,
-        vector: Array.from(output.data),
+        vector,
+        norm,  // Pre-computed L2 norm
         success: true
       });
     } catch (error) {

@@ -2,9 +2,11 @@
  * GPU Device Auto-Detection
  * 
  * Strategy:
- * - CPU: Use @xenova/transformers (works with worker threads)
+ * - CPU: Use @huggingface/transformers with ONNX WASM backend
  * - DML: DirectML for Windows GPU via @huggingface/transformers
  */
+
+import { gpuLog as log } from "../utils/logger.js";
 
 /**
  * Check if DirectML (Windows GPU) is available
@@ -26,11 +28,11 @@ async function isDmlAvailable() {
  */
 export async function detectBestDevice() {
   if (await isDmlAvailable()) {
-    console.error('[GPU] DirectML detected - using Windows GPU acceleration');
+    log.info('DirectML detected - using Windows GPU acceleration');
     return 'dml';
   }
   
-  console.error('[GPU] Using CPU');
+  log.info('Using CPU');
   return 'cpu';
 }
 
@@ -42,7 +44,7 @@ export function validateDevice(device) {
   const normalized = String(device).toLowerCase().trim();
   
   if (normalized === 'webgpu' || normalized === 'cuda') {
-    console.error(`[GPU] "${normalized}" not supported in Node.js, using "dml" for Windows GPU`);
+    log.warn(`"${normalized}" not supported in Node.js, using "dml" for Windows GPU`);
     return 'dml';
   }
   
@@ -50,7 +52,7 @@ export function validateDevice(device) {
     return normalized;
   }
   
-  console.error(`[GPU] Invalid device "${device}", falling back to "auto"`);
+  log.warn(`Invalid device "${device}", falling back to "auto"`);
   return 'auto';
 }
 
@@ -72,17 +74,4 @@ export async function resolveDevice(configuredDevice) {
  */
 export function isWorkerCompatible(device) {
   return device === 'cpu';
-}
-
-/**
- * Get the appropriate pipeline function based on device
- */
-export async function getPipeline(device) {
-  if (device === 'cpu') {
-    const { pipeline } = await import('@xenova/transformers');
-    return pipeline;
-  } else {
-    const { pipeline } = await import('@huggingface/transformers');
-    return { pipeline };
-  }
 }

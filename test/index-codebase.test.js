@@ -17,8 +17,8 @@ import {
   createMockRequest,
   measureTime 
 } from './helpers.js';
-import * as IndexCodebaseFeature from '../features/index-codebase.js';
-import { CodebaseIndexer } from '../features/index-codebase.js';
+import * as IndexCodebaseFeature from '../src/indexing/indexer.js';
+import { CodebaseIndexer } from '../src/indexing/indexer.js';
 
 describe('CodebaseIndexer', () => {
   let fixtures;
@@ -147,8 +147,8 @@ describe('CodebaseIndexer', () => {
       const nodeModulesFiles = files.filter(f => f.includes('node_modules'));
       expect(nodeModulesFiles.length).toBe(0);
       
-      // No files from .smart-coding-cache
-      const cacheFiles = files.filter(f => f.includes('.smart-coding-cache'));
+      // No files from .workspace-semantic-index-cache
+      const cacheFiles = files.filter(f => f.includes('.workspace-semantic-index-cache'));
       expect(cacheFiles.length).toBe(0);
     });
   });

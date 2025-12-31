@@ -1,0 +1,66 @@
+{
+  "name": "smart-semantic-search-mcp",
+  "version": "1.3.2",
+  "description": "An extensible MCP server that enhances coding productivity with AI-powered features including semantic code search, intelligent indexing, and more, using local LLMs",
+  "type": "module",
+  "main": "index.js",
+  "bin": {
+    "smart-semantic-search-mcp": "index.js"
+  },
+  "scripts": {
+    "build": "tsup index.js --format esm --target node22 && npx copyfiles package.json dist",
+    "start": "node dist/index.js",
+    "dev": "node --watch index.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clear-cache": "node scripts/clear-cache.js"
+  },
+  "keywords": [
+    "mcp",
+    "semantic-search",
+    "code-search",
+    "embeddings",
+    "ai",
+    "model-context-protocol",
+    "hybrid-search",
+    "code-intelligence",
+    "cursor",
+    "vscode",
+    "claude",
+    "codex",
+    "openai",
+    "gemini",
+    "anthropic"
+  ],
+  "author": {
+    "name": "Omar Haris",
+    "url": "https://www.linkedin.com/in/omarharis/"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/omar-haris/smart-semantic-search-mcp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/omar-haris/smart-semantic-search-mcp/issues"
+  },
+  "homepage": "https://github.com/omar-haris/smart-semantic-search-mcp#readme",
+  "license": "MIT",
+  "dependencies": {
+    "@huggingface/transformers": "^3.0.0",
+    "@modelcontextprotocol/sdk": "^1.0.4",
+    "@msgpack/msgpack": "^3.1.3",
+    "chokidar": "^3.5.3",
+    "fdir": "^6.5.0",
+    "glob": "^10.3.10",
+    "ignore": "^7.0.5",
+    "web-tree-sitter": "^0.26.3"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "devDependencies": {
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.16"
+  }
+}
