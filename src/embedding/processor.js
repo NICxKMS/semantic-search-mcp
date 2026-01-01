@@ -64,7 +64,13 @@ export class EmbeddingProcessor {
     if (!this.initialized) throw new Error('Processor not initialized');
     
     const output = await this.embedder(text, { pooling: 'mean', normalize: true });
-    const vector = new Float32Array(output.data);
+    let vector = new Float32Array(output.data);
+    
+    // Apply Matryoshka truncation if configured
+    if (this.config.embeddingDimension) {
+      vector = this.truncateEmbedding(vector, this.config.embeddingDimension);
+    }
+    
     const norm = this.computeNorm(vector);
     
     return { vector, norm };
@@ -139,6 +145,38 @@ export class EmbeddingProcessor {
    */
   computeNorm(vector) {
     return computeVectorNorm(vector);
+  }
+
+  /**
+   * Truncate embedding to target dimension with re-normalization
+   * Required for Matryoshka embeddings to maintain quality
+   * 
+   * @param {Float32Array} vector - Full embedding vector
+   * @param {number} targetDim - Target dimension (must be <= vector.length)
+   * @returns {Float32Array} Truncated and normalized vector
+   */
+  truncateEmbedding(vector, targetDim) {
+    if (!targetDim || targetDim >= vector.length) {
+      return vector;  // No truncation needed
+    }
+    
+    // Slice to target dimension
+    const truncated = vector.slice(0, targetDim);
+    
+    // Re-normalize (L2 normalization)
+    let norm = 0;
+    for (let i = 0; i < truncated.length; i++) {
+      norm += truncated[i] * truncated[i];
+    }
+    norm = Math.sqrt(norm);
+    
+    if (norm > 0) {
+      for (let i = 0; i < truncated.length; i++) {
+        truncated[i] /= norm;
+      }
+    }
+    
+    return truncated;
   }
 
   // ============ Abstract Methods (must be implemented by subclasses) ============

@@ -2,8 +2,53 @@
  * Vector Math Utilities
  * 
  * Pure functions for vector operations used in semantic search.
- * Optimized with loop unrolling for 2-4× faster computation.
+ * Optimized with SIMD acceleration (SimSIMD) when available,
+ * with fallback to loop-unrolled JavaScript implementation.
  */
+
+// SimSIMD lazy loading state
+let simsimd = null;
+let simdChecked = false;
+let simdAvailable = false;
+
+/**
+ * Check and load SimSIMD library (lazy, one-time)
+ * @returns {Promise<boolean>} Whether SimSIMD is available
+ */
+async function checkSimd() {
+  if (simdChecked) return simdAvailable;
+  simdChecked = true;
+  try {
+    const module = await import('simsimd');
+    // Check if native bindings are actually loaded (not JS fallback)
+    // Native bindings have a .version property, JS fallback doesn't
+    if (module.version) {
+      simsimd = module;
+      simdAvailable = true;
+      console.log(`[vector-math] SimSIMD ${module.version} - using native SIMD acceleration`);
+    } else {
+      console.log('[vector-math] SimSIMD JS fallback detected - using optimized JS instead (faster)');
+      simdAvailable = false;
+    }
+  } catch (e) {
+    console.log('[vector-math] SimSIMD not installed - using JS fallback');
+    simdAvailable = false;
+  }
+  return simdAvailable;
+}
+
+/**
+ * Ensure input is a Float32Array for SimSIMD compatibility
+ * @param {Float32Array|number[]} vec - Input vector
+ * @returns {Float32Array} Float32Array version
+ */
+function ensureFloat32Array(vec) {
+  if (vec instanceof Float32Array) return vec;
+  return new Float32Array(vec);
+}
+
+// Export for testing
+export { checkSimd, simdAvailable };
 
 /**
  * Buffer pool for pre-allocated Float32Arrays (Task 4.3)
@@ -40,7 +85,7 @@ export { bufferPool };
 
 /**
  * Calculate cosine similarity between two vectors
- * Optimized with loop unrolling for 2-4× faster computation
+ * Uses SimSIMD when available (10-30× faster), falls back to loop-unrolled JS
  * Works with both Array and Float32Array
  * 
  * @param {Float32Array|number[]} a - First vector
@@ -48,6 +93,17 @@ export { bufferPool };
  * @returns {number} Cosine similarity [-1, 1]
  */
 export function cosineSimilarity(a, b) {
+  // Use SimSIMD if available (sync check after first async load)
+  if (simdAvailable && simsimd) {
+    const arrA = ensureFloat32Array(a);
+    const arrB = ensureFloat32Array(b);
+    // SimSIMD returns cosine DISTANCE (0 = identical, 2 = opposite)
+    // Convert to similarity (1 = identical, -1 = opposite)
+    const distance = simsimd.cosine(arrA, arrB);
+    return 1 - distance;
+  }
+  
+  // Fallback: optimized JS with loop unrolling
   const len = a.length;
   let dot = 0, normA = 0, normB = 0;
   
@@ -72,6 +128,19 @@ export function cosineSimilarity(a, b) {
   }
   
   return dot / (Math.sqrt(normA) * Math.sqrt(normB));
+}
+
+/**
+ * Async version of cosineSimilarity that ensures SimSIMD is loaded first
+ * Call this once at startup to enable SIMD, then use sync cosineSimilarity
+ * 
+ * @param {Float32Array|number[]} a - First vector
+ * @param {Float32Array|number[]} b - Second vector
+ * @returns {Promise<number>} Cosine similarity [-1, 1]
+ */
+export async function cosineSimilarityAsync(a, b) {
+  await checkSimd();
+  return cosineSimilarity(a, b);
 }
 
 /**

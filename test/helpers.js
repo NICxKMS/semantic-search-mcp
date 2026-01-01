@@ -73,6 +73,9 @@ export async function createTestFixtures(options = {}) {
  * @param {Object} fixtures - Test fixtures to clean up
  */
 export async function cleanupFixtures(fixtures) {
+  // Guard against undefined fixtures (setup may have failed)
+  if (!fixtures) return;
+  
   if (fixtures.indexer) {
     fixtures.indexer.terminateWorkers();
     if (fixtures.indexer.watcher) {

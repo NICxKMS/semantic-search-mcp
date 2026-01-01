@@ -3,11 +3,7 @@ import { LRUCache } from "lru-cache";
 import { cosineSimilarity, cosineSimilarityWithNorm } from "../utils/vector-math.js";
 import { preprocessQuery, splitCodeIdentifiers, detectQueryIntent } from "./query-preprocessor.js";
 import { BM25, weightedScoreFusion } from "./bm25.js";
-import { SIMPLE_SYMBOL_PATTERNS } from "./symbol-patterns.js";
 import { searchLog as log } from "../utils/logger.js";
-
-// Use pre-compiled patterns from shared module (Fix #7: avoid creating per search)
-const SYMBOL_PATTERNS = SIMPLE_SYMBOL_PATTERNS;
 
 export class HybridSearch {
   constructor(processor, cache, config) {
@@ -196,6 +192,10 @@ export class HybridSearch {
     const semResultMap = new Map(semanticResults.map(r => [r.index, r]));
     const bm25ResultMap = new Map(bm25Filtered.map(r => [r.index, r]));
 
+    // === Fix #6: Pre-build rank lookup Maps for O(1) rank access ===
+    const semRankMap = new Map(semanticResults.map((r, i) => [r.index, i + 1]));
+    const bm25RankMap = new Map(bm25Filtered.map((r, i) => [r.index, i + 1]));
+
     // === Fix #5: Pre-compute maxBM25 once ===
     const maxBM25 = bm25Results.length > 0 
       ? Math.max(...bm25Results.map(r => r.score)) 
@@ -226,31 +226,28 @@ export class HybridSearch {
         matchReasons.push(`exact phrase "${query}"`);
       }
       
-      // Symbol name matching boost (using pre-compiled patterns)
+      // Symbol name matching boost (using pre-extracted symbols)
       let hasSymbolMatch = false;
-      for (const pattern of SYMBOL_PATTERNS) {
-        pattern.lastIndex = 0;  // Reset regex state
-        let match;
-        while ((match = pattern.exec(chunk.content)) !== null) {
-          const symbolName = match[1].toLowerCase();
-          const symbolWords = splitCodeIdentifiers(symbolName).split(/\s+/);
-          
-          for (const term of queryTerms) {
-            if (symbolWords.some(sw => sw.includes(term) || term.includes(sw))) {
-              score += 0.02;
-              hasSymbolMatch = true;
-              if (!matchReasons.some(r => r.includes('symbol'))) {
-                matchReasons.push(`symbol "${match[1]}"`);
-              }
-              break;
+      const chunkSymbols = chunk.symbols || [];  // Fallback for old cache entries
+      
+      // Fast O(S × T) where S=symbols, T=queryTerms (typically <10 each)
+      for (const symbol of chunkSymbols) {
+        for (const term of queryTerms) {
+          if (symbol.includes(term) || term.includes(symbol)) {
+            score += 0.02;
+            hasSymbolMatch = true;
+            if (!matchReasons.some(r => r.includes('symbol'))) {
+              matchReasons.push(`symbol match`);
             }
+            break;
           }
         }
+        if (hasSymbolMatch) break;
       }
       
       // Build explanation (O(1) lookups via Maps)
-      const semRank = semResult ? semanticResults.indexOf(semResult) + 1 : 0;
-      const bm25Rank = bm25Result ? bm25Filtered.indexOf(bm25Result) + 1 : 0;
+      const semRank = semRankMap.get(index) || 0;
+      const bm25Rank = bm25RankMap.get(index) || 0;
       
       return { 
         ...chunk, 

@@ -91,3 +91,51 @@ export function getPatternsForExtension(ext) {
   const key = EXTENSION_TO_PATTERN[ext] || 'js';
   return SYMBOL_PATTERNS[key] || SYMBOL_PATTERNS.js;
 }
+
+/**
+ * Split camelCase/PascalCase/snake_case into lowercase words
+ * Inline version to avoid circular dependency with query-preprocessor
+ * @param {string} text - Input text
+ * @returns {string} Space-separated lowercase words
+ */
+function splitIdentifier(text) {
+  return text
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .replace(/_/g, ' ')
+    .replace(/-/g, ' ')
+    .toLowerCase()
+    .trim();
+}
+
+/**
+ * Extract symbols from content for pre-indexing
+ * Returns lowercase symbol words for fast matching during search
+ * 
+ * @param {string} content - Chunk content
+ * @param {string} ext - File extension (e.g., 'js', 'ts')
+ * @returns {string[]} Array of lowercase symbol words
+ */
+export function extractSymbols(content, ext = 'js') {
+  const patterns = getPatternsForExtension(ext);
+  const symbolWords = new Set();
+  
+  for (const pattern of patterns) {
+    pattern.lastIndex = 0;
+    let match;
+    while ((match = pattern.exec(content)) !== null) {
+      const symbolName = match[1];
+      if (!symbolName || symbolName.length < 2) continue;
+      
+      // Split camelCase/snake_case and add each word
+      const words = splitIdentifier(symbolName).split(/\s+/);
+      for (const word of words) {
+        if (word.length >= 2) {
+          symbolWords.add(word);
+        }
+      }
+    }
+  }
+  
+  return Array.from(symbolWords);
+}

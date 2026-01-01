@@ -320,3 +320,4 @@ export default {
   initLogging,
   getElapsed
 };
+// test change

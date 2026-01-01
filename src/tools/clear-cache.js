@@ -1,3 +1,7 @@
+import fs from 'fs/promises';
+import path from 'path';
+import { cacheLog as log } from '../utils/logger.js';
+
 /**
  * Cache clearing utility
  * @param {object} processor - Unused, accepted for consistent tool handler API signature
@@ -33,15 +37,71 @@ export class CacheClearer {
     this.isClearing = true;
 
     try {
+      // Clean up optimized model files before clearing the main cache
+      const deletedOptimizedModels = await this.cleanupOptimizedModels();
+      
       await this.cache.clear();
+      
+      const message = deletedOptimizedModels > 0
+        ? `Cache cleared successfully (including ${deletedOptimizedModels} optimized model file(s)). Next indexing will be a full rebuild.`
+        : `Cache cleared successfully. Next indexing will be a full rebuild.`;
+      
       return {
         success: true,
-        message: `Cache cleared successfully. Next indexing will be a full rebuild.`,
-        cacheDirectory: this.config.cacheDirectory
+        message,
+        cacheDirectory: this.config.cacheDirectory,
+        deletedOptimizedModels
       };
     } finally {
       this.isClearing = false;
     }
+  }
+
+  /**
+   * Clean up optimized ONNX model files from the cache directory
+   * These files are created by ONNX Runtime when optimizedModelFilePath is set
+   * @returns {Promise<number>} Number of deleted optimized model files
+   */
+  async cleanupOptimizedModels() {
+    const cacheDir = this.config.cacheDirectory;
+    let deletedCount = 0;
+    
+    try {
+      // Check if cache directory exists
+      await fs.access(cacheDir);
+      
+      // Read directory contents
+      const files = await fs.readdir(cacheDir);
+      
+      // Find and delete optimized model files
+      // Pattern: model_optimized_*.onnx (e.g., model_optimized_dml_fp16.onnx)
+      for (const file of files) {
+        if (file.startsWith('model_optimized_') && file.endsWith('.onnx')) {
+          const filePath = path.join(cacheDir, file);
+          try {
+            await fs.unlink(filePath);
+            deletedCount++;
+            if (log) {
+              log.info(`Deleted optimized model: ${file}`);
+            }
+          } catch (unlinkError) {
+            // Log but don't fail if we can't delete a specific file
+            if (log) {
+              log.warn(`Failed to delete optimized model ${file}: ${unlinkError.message}`);
+            }
+          }
+        }
+      }
+    } catch (error) {
+      // Directory doesn't exist or other access error - that's fine
+      if (error.code !== 'ENOENT') {
+        if (log) {
+          log.warn(`Error accessing cache directory for optimized model cleanup: ${error.message}`);
+        }
+      }
+    }
+    
+    return deletedCount;
   }
 }
 

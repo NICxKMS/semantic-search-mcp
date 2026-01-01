@@ -1,6 +1,6 @@
 import { fdir } from "fdir";
 import fs from "fs/promises";
-import chokidar from "chokidar";
+import watcher from "@parcel/watcher";
 import path from "path";
 import os from "os";
 import { Worker } from "worker_threads";
@@ -10,6 +10,7 @@ import { smartChunk } from "../text/chunker.js";
 import { hashContent } from "../utils/hash.js";
 import { isWorkerCompatible } from "../embedding/detector.js";
 import { indexerLog as log, ProgressBar } from "../utils/logger.js";
+import { extractSymbols } from "../search/symbol-patterns.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -327,6 +328,7 @@ export class CodebaseIndexer {
             endLine: c.endLine
           })));
           
+          const ext = path.extname(file).slice(1);
           for (const result of results) {
             if (result.success) {
               this.cache.addToStore({
@@ -335,7 +337,8 @@ export class CodebaseIndexer {
                 endLine: result.endLine,
                 content: result.content,
                 vector: result.vector,
-                norm: result.norm
+                norm: result.norm,
+                symbols: extractSymbols(result.content, ext)
               });
               addedChunks++;
             } else {
@@ -347,6 +350,7 @@ export class CodebaseIndexer {
         }
       } else {
         // Sequential processing for single chunks or CPU mode
+        const ext = path.extname(file).slice(1);
         for (const chunk of chunks) {
           try {
             const { vector, norm } = await this.processor.embedSingle(chunk.text);
@@ -357,7 +361,8 @@ export class CodebaseIndexer {
               endLine: chunk.endLine,
               content: chunk.text,
               vector,
-              norm
+              norm,
+              symbols: extractSymbols(chunk.text, ext)
             });
             addedChunks++;
           } catch (embeddingError) {
@@ -778,48 +783,69 @@ export class CodebaseIndexer {
   setupFileWatcher() {
     if (!this.config.watchFiles) return;
 
-    const pattern = this.config.fileExtensions.map(ext => `**/*.${ext}`);
-    
     // Debounce map to prevent rapid-fire reindexing
     this.pendingFileEvents = new Map();
     
-    this.watcher = chokidar.watch(pattern, {
-      cwd: this.config.searchDirectory,
-      ignored: this.config.excludePatterns,
-      persistent: true,
-      ignoreInitial: true
-    });
-
+    // Build set of valid extensions for fast lookup
+    const validExtensions = new Set(this.config.fileExtensions.map(ext => `.${ext}`));
+    
+    // Build ignore matcher from exclude patterns
+    const ig = ignore().add(this.config.excludePatterns || []);
+    
     // Debounced handler to batch rapid file changes
     const handleFileChange = (filePath, eventType) => {
-      const fullPath = path.join(this.config.searchDirectory, filePath);
-      
       // Clear existing debounce timer for this file
-      if (this.pendingFileEvents.has(fullPath)) {
-        clearTimeout(this.pendingFileEvents.get(fullPath));
+      if (this.pendingFileEvents.has(filePath)) {
+        clearTimeout(this.pendingFileEvents.get(filePath));
       }
       
       // Debounce 300ms to batch rapid saves
-      this.pendingFileEvents.set(fullPath, setTimeout(async () => {
-        this.pendingFileEvents.delete(fullPath);
-        log.info(`File ${eventType}: ${filePath}`);
-        await this.indexFile(fullPath);
+      this.pendingFileEvents.set(filePath, setTimeout(async () => {
+        this.pendingFileEvents.delete(filePath);
+        const relativePath = path.relative(this.config.searchDirectory, filePath);
+        log.info(`File ${eventType}: ${relativePath}`);
+        await this.indexFile(filePath);
         this.cache.saveDebounced(2000);  // Non-blocking, batched save
       }, 300));
     };
 
-    this.watcher
-      .on("add", (filePath) => handleFileChange(filePath, "added"))
-      .on("change", (filePath) => handleFileChange(filePath, "changed"))
-      .on("unlink", (filePath) => {
-        const fullPath = path.join(this.config.searchDirectory, filePath);
-        log.info(`File deleted: ${filePath}`);
-        this.cache.removeFileFromStore(fullPath);
-        this.cache.deleteFileHash(fullPath);
-        this.cache.saveDebounced(2000);  // Non-blocking
-      });
-    this.watcher.on("ready", () => {
+    // @parcel/watcher is native C++ - instant startup, no initial scan blocking
+    watcher.subscribe(this.config.searchDirectory, (err, events) => {
+      if (err) {
+        log.error(`File watcher error: ${err.message}`);
+        return;
+      }
+      
+      for (const event of events) {
+        const filePath = event.path;
+        const ext = path.extname(filePath);
+        
+        // Skip files with non-matching extensions
+        if (!validExtensions.has(ext)) continue;
+        
+        // Get relative path for ignore matching
+        const relativePath = path.relative(this.config.searchDirectory, filePath);
+        
+        // Skip ignored paths
+        if (ig.ignores(relativePath)) continue;
+        
+        if (event.type === 'create' || event.type === 'update') {
+          handleFileChange(filePath, event.type === 'create' ? 'added' : 'changed');
+        } else if (event.type === 'delete') {
+          log.info(`File deleted: ${relativePath}`);
+          this.cache.removeFileFromStore(filePath);
+          this.cache.deleteFileHash(filePath);
+          this.cache.saveDebounced(2000);  // Non-blocking
+        }
+      }
+    }, {
+      // Ignore patterns as globs
+      ignore: this.config.excludePatterns || []
+    }).then(subscription => {
+      this.watcher = subscription;
       log.info("File watcher enabled for incremental indexing");
+    }).catch(err => {
+      log.error(`Failed to start file watcher: ${err.message}`);
     });
   }
 }

@@ -125,6 +125,89 @@ export class BM25 {
   }
 
   /**
+   * Add a single document to the index incrementally
+   * O(m) where m is tokens in document
+   * 
+   * @param {string} text - Document text
+   * @param {number} originalIndex - Original index for this document
+   */
+  addDocument(text, originalIndex) {
+    const tokens = tokenize(text);
+    const tokenSet = new Set(tokens);
+    
+    // Pre-compute term frequency map
+    const tf = new Map();
+    for (const token of tokens) {
+      tf.set(token, (tf.get(token) || 0) + 1);
+    }
+    
+    const doc = {
+      tokens,
+      length: tokens.length,
+      originalIndex,
+      tokenSet,
+      tf
+    };
+    
+    this.documents.push(doc);
+    
+    // Update document frequency for each unique term
+    for (const token of tokenSet) {
+      this.docFrequency.set(token, (this.docFrequency.get(token) || 0) + 1);
+    }
+    
+    // Update statistics
+    const oldTotalTokens = this.avgDocLength * this.totalDocs;
+    this.totalDocs++;
+    this.avgDocLength = (oldTotalTokens + tokens.length) / this.totalDocs;
+  }
+
+  /**
+   * Remove a document by its original index
+   * O(m) where m is tokens in the removed document
+   * 
+   * @param {number} originalIndex - Original index of document to remove
+   * @returns {boolean} True if document was found and removed
+   */
+  removeDocument(originalIndex) {
+    const docIdx = this.documents.findIndex(d => d.originalIndex === originalIndex);
+    if (docIdx === -1) return false;
+    
+    const doc = this.documents[docIdx];
+    
+    // Update document frequency for each unique term
+    for (const token of doc.tokenSet) {
+      const newCount = (this.docFrequency.get(token) || 1) - 1;
+      if (newCount <= 0) {
+        this.docFrequency.delete(token);
+      } else {
+        this.docFrequency.set(token, newCount);
+      }
+    }
+    
+    // Update statistics
+    const oldTotalTokens = this.avgDocLength * this.totalDocs;
+    this.totalDocs--;
+    this.avgDocLength = this.totalDocs > 0 
+      ? (oldTotalTokens - doc.length) / this.totalDocs 
+      : 0;
+    
+    // Remove from documents array
+    this.documents.splice(docIdx, 1);
+    
+    return true;
+  }
+
+  /**
+   * Check if a document exists in the index
+   * @param {number} originalIndex - Original index to check
+   * @returns {boolean} True if document exists
+   */
+  hasDocument(originalIndex) {
+    return this.documents.some(d => d.originalIndex === originalIndex);
+  }
+
+  /**
    * Calculate IDF (Inverse Document Frequency) for a term
    * @param {string} term - The term
    * @returns {number} IDF score

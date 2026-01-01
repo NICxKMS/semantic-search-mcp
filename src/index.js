@@ -38,6 +38,18 @@ async function gracefulShutdown(signal) {
   serverLog.info(`Received ${signal}, shutting down gracefully...`);
   
   try {
+    // Cleanup file watcher subscription
+    if (indexer?.watcher) {
+      await indexer.watcher.unsubscribe();
+      indexer.watcher = null;
+      serverLog.info('File watcher stopped');
+    }
+    
+    // Terminate worker threads
+    if (indexer) {
+      indexer.terminateWorkers();
+    }
+    
     // Flush cache if available
     if (cache) {
       await cache.flushPendingSave?.();
@@ -323,42 +335,5 @@ async function main() {
   
   serverLog.info(`MCP server ready (${getElapsed()} total)`);
 }
-
-// Graceful shutdown
-process.on('SIGINT', async () => {
-  serverLog.info('Shutting down...');
-  
-  if (indexer && indexer.watcher) {
-    await indexer.watcher.close();
-  }
-  
-  if (cache) {
-    await cache.flushPendingSave();
-    await cache.save();
-    serverLog.info('Cache saved');
-  }
-  
-  if (processor) {
-    await processor.dispose();
-  }
-  
-  serverLog.info('Goodbye!');
-  process.exit(0);
-});
-
-process.on('SIGTERM', async () => {
-  serverLog.info('SIGTERM received, shutting down...');
-  
-  if (cache) {
-    await cache.flushPendingSave();
-    await cache.save();
-  }
-  
-  if (processor) {
-    await processor.dispose();
-  }
-  
-  process.exit(0);
-});
-
+// Note: SIGINT/SIGTERM handlers are registered at module level via gracefulShutdown()
 main().catch(err => serverLog.error(err.message));

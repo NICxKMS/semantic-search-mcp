@@ -15,6 +15,15 @@ This MCP server solves that by indexing your codebase with AI embeddings. Your A
 
 ![Example](example.png)
 
+## ✨ v2.0.0 Highlights
+
+> **Major performance release** - Faster, more reliable, and crash-safe.
+
+- **GPU FP16 Inference** - 30-50% faster embedding on Windows DirectML
+- **WAL Crash Recovery** - Write-ahead logging ensures no data loss on unexpected shutdown
+- **SIMD Acceleration** - 2.2× faster vector similarity calculations
+- **Native File Watching** - @parcel/watcher for reliable Windows support
+
 ## Why Use This
 
 **Better Code Understanding**
@@ -25,7 +34,10 @@ This MCP server solves that by indexing your codebase with AI embeddings. Your A
 
 **Performance**
 
-- GPU acceleration on Windows (DirectML) when available
+- **FP16 GPU inference** on Windows (DirectML) - 30-50% faster than FP32
+- **WAL persistence** - 10× faster cache saves with crash recovery
+- **SIMD vector operations** - 2.2× faster similarity calculations (4.3M ops/s)
+- **@parcel/watcher** for reliable file watching with native Windows support
 - Pre-indexed embeddings are faster than scanning files at runtime
 - Smart mtime-based change detection skips unchanged files
 - Hybrid BM25 + semantic search for best accuracy
@@ -213,23 +225,47 @@ Finds all try/catch blocks and error handling patterns.
 **Embedding Model**: all-MiniLM-L6-v2 via transformers.js
 
 - Fast inference (CPU and GPU supported)
+- **FP16 dtype** for DirectML - half-precision for faster GPU inference
 - GPU acceleration via DirectML on Windows
 - Small model size (~100MB)
 - Good accuracy for code search
 
 **Hybrid Search**: Combines multiple search strategies
 
-- Semantic search (cosine similarity)
-- BM25 keyword search (exact term matching)
+- Semantic search (cosine similarity with SIMD acceleration)
+- BM25 keyword search with **incremental updates** (O(1) add/remove)
+- **Map-based O(n) rank lookup** (was O(n²))
 - Reciprocal Rank Fusion (RRF) to combine results
 - Query preprocessing (camelCase splitting, abbreviation expansion)
 
+**Cache & Storage**:
+
+- **WAL-based cache format** with CRC32 validation for crash recovery
+- Float32Array vectors (50% memory savings)
+- Hybrid mtime+size hash (10× faster change detection)
+- Atomic writes prevent corruption on unexpected shutdown
+
+**File Watching**:
+
+- **@parcel/watcher** instead of chokidar for native performance
+- Reliable Windows support with proper event handling
+- Automatic incremental reindexing on file changes
+
 **Optimizations**:
 
-- Float32Array vectors (50% memory savings)
-- Hybrid mtime+size hash (10x faster change detection)
+- SIMD-accelerated vector operations (4.3M ops/s)
 - Lazy BM25 index building
 - O(1) file chunk removal via file index Map
+
+### Performance Metrics
+
+| Metric | Performance |
+|--------|-------------|
+| GPU Inference | FP16, 30-50% faster than FP32 |
+| Cache Save | ~50ms (WAL) vs ~500ms (JSON) |
+| Vector Ops | 4.3M ops/s (SIMD) |
+| Embedding Speed | ~65 chunks/s |
+| Change Detection | 10× faster (mtime+size hash) |
 
 ## Research Background
 

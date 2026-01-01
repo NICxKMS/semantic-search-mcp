@@ -69,7 +69,8 @@ const DEFAULT_CONFIG = {
   smartIndexing: true,
   device: "auto", // "auto", "dml", "cpu"
   dtype: "fp32", // "fp32", "fp16", "q8", "q4" - GPU precision
-  embeddingBatchSize: 32 // Batch size for GPU embedding (1 = sequential, 32 = optimal for most GPUs)
+  embeddingBatchSize: 32, // Batch size for GPU embedding (1 = sequential, 32 = optimal for most GPUs)
+  embeddingDimension: null // null = use model's full dimension, or set to 256, 384, 512, etc. (Matryoshka)
 };
 
 let config = { ...DEFAULT_CONFIG };

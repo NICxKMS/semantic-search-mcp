@@ -5,7 +5,7 @@
  */
 
 export { cosineSimilarity, computeVectorNorm, cosineSimilarityWithNorm } from './vector-math.js';
-export { hashContent } from './hash.js';
+export { hashContent, streamHashFile } from './hash.js';
 export { 
   createLogger, 
   ProgressBar,
