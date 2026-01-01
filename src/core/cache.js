@@ -37,6 +37,22 @@ export class EmbeddingsCache {
     this.walFileHandle = null;
     this.pendingWalWrites = [];
     
+    /**
+     * Fix #1 & #3: Flush queue promise to ensure sequential flushing
+     * Prevents fire-and-forget flushes by chaining all flush operations.
+     * Also tracks if a flush is currently in progress for atomic buffer swap.
+     * @type {Promise<void>}
+     */
+    this.flushPromise = Promise.resolve();
+    this.isFlushing = false;
+    
+    /**
+     * Fix #2: Compaction promise to prevent concurrent compaction.
+     * If compaction is running, new requests return this promise instead of starting another.
+     * @type {Promise<void>|null}
+     */
+    this.compactionPromise = null;
+    
     // Now assign actual values
     this.config = config;
     this.vectorStore = [];
@@ -71,14 +87,22 @@ export class EmbeddingsCache {
         const msgpackData = await fs.readFile(msgpackFile);
         rawVectorStore = decode(msgpackData);
         usedFormat = "msgpack";
-      } catch {
+      } catch (msgpackErr) {
+        // Issue 3 Fix: Log non-ENOENT errors, keep ENOENT silent
+        if (msgpackErr.code !== 'ENOENT') {
+          log.warn(`Failed to read msgpack cache: ${msgpackErr.message}`);
+        }
         // Fall back to JSON
         try {
           const jsonData = await fs.readFile(jsonFile, "utf-8");
           rawVectorStore = JSON.parse(jsonData);
           usedFormat = "json";
-        } catch {
-          // No cache exists
+        } catch (jsonErr) {
+          // Issue 3 Fix: Log non-ENOENT errors (EACCES, ENOMEM, etc.)
+          if (jsonErr.code !== 'ENOENT') {
+            log.warn(`Failed to read json cache: ${jsonErr.message}`);
+          }
+          // No cache exists (ENOENT) - this is expected, stay silent
         }
       }
       
@@ -144,9 +168,22 @@ export class EmbeddingsCache {
   async save() {
     if (!this.config.enableCache) return;
     
+    // Prevent concurrent saves
+    if (this.isSaving) {
+      log.debug("Save already in progress, skipping");
+      return;
+    }
+    
     this.isSaving = true;
     
     try {
+      // Issue 6: Perform deferred compaction before save
+      if (this.needsCompaction) {
+        this.vectorStore = this.vectorStore.filter(chunk => chunk !== null);
+        this.rebuildFileIndex();
+        this.needsCompaction = false;
+      }
+      
       await fs.mkdir(this.config.cacheDirectory, { recursive: true });
       const msgpackFile = path.join(this.config.cacheDirectory, "embeddings.msgpack");
       const hashFile = path.join(this.config.cacheDirectory, "file-hashes.json");
@@ -206,6 +243,12 @@ export class EmbeddingsCache {
     }
   }
 
+  /**
+   * Issue 6: Flag to defer compaction until periodic save
+   * Set to true when files are deleted, cleared during save
+   */
+  needsCompaction = false;
+
   getVectorStore() {
     return this.vectorStore;
   }
@@ -231,17 +274,14 @@ export class EmbeddingsCache {
     const indices = this.fileIndex.get(file);
     if (!indices || indices.size === 0) return;
     
-    // Mark chunks for removal (set to null) and rebuild store
+    // Mark chunks for removal (set to null)
     for (const idx of indices) {
       this.vectorStore[idx] = null;
     }
-    
-    // Compact the store (remove nulls) periodically
-    this.vectorStore = this.vectorStore.filter(chunk => chunk !== null);
     this.fileIndex.delete(file);
     
-    // Rebuild index after compaction (indices changed)
-    this.rebuildFileIndex();
+    // Issue 6: Defer compaction until periodic save to avoid repeated rebuilds
+    this.needsCompaction = true;
     
     // Append DELETE_FILE entry to WAL
     this.appendWalEntry(WAL_ENTRY_TYPES.DELETE_FILE, file, null);
@@ -347,17 +387,25 @@ export class EmbeddingsCache {
       this.walEntryCount++;
       this.walSizeBytes += entrySize;
       
-      // Flush WAL writes asynchronously
-      this.flushWalAsync();
+      /**
+       * Fix #1: Chain flushes with queue promise to ensure sequential flushing.
+       * Previous code called flushWalAsync() fire-and-forget which could cause
+       * concurrent flushes and lost writes. Now we chain through flushPromise.
+       */
+      this.flushPromise = this.flushPromise.then(() => this.flushWalAsync());
       
-      // Check if compaction is needed and not already running
-      if (!this.isCompacting && 
+      /**
+       * Fix #2: Use compactionPromise pattern for atomic compaction scheduling.
+       * Previous code checked/set isCompacting non-atomically, allowing concurrent
+       * compaction if two calls passed the check before either set the flag.
+       * Now we track the promise - if it exists, compaction is running.
+       */
+      if (!this.compactionPromise && 
           (this.walSizeBytes >= WAL_COMPACT_SIZE_THRESHOLD || 
            this.walEntryCount >= WAL_COMPACT_ENTRY_THRESHOLD)) {
-        this.isCompacting = true;
-        this.compactLog()
+        this.compactionPromise = this.compactLog()
           .catch(err => log.warn("WAL compaction failed:", err.message))
-          .finally(() => { this.isCompacting = false; });
+          .finally(() => { this.compactionPromise = null; });
       }
     } catch (error) {
       log.warn("Failed to append WAL entry:", error.message);
@@ -365,12 +413,20 @@ export class EmbeddingsCache {
   }
 
   /**
-   * Flush pending WAL writes asynchronously
+   * Flush pending WAL writes asynchronously.
+   * 
+   * Fix #3: Uses isFlushing flag with check-and-set pattern to ensure
+   * atomic buffer swap. Without this, concurrent calls could both see
+   * pendingWalWrites with data, both take it, and race on the swap.
    */
   async flushWalAsync() {
     if (this.pendingWalWrites.length === 0 || !this.walPath) return;
     
-    // Take pending writes
+    // Fix #3: Atomic check-and-set to prevent concurrent buffer swaps
+    if (this.isFlushing) return;
+    this.isFlushing = true;
+    
+    // Take pending writes atomically (now protected by isFlushing)
     const writes = this.pendingWalWrites;
     this.pendingWalWrites = [];
     
@@ -387,6 +443,9 @@ export class EmbeddingsCache {
         this.pendingWalWrites = writes.concat(this.pendingWalWrites);
       }
       // For ENOENT, just discard the writes - they're for a cleared cache
+    } finally {
+      // Fix #3: Always reset flush flag to allow next flush
+      this.isFlushing = false;
     }
   }
 

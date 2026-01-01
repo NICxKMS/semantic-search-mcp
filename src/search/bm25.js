@@ -80,6 +80,7 @@ export class BM25 {
     // Index structures
     this.documents = [];          // Array of { tokens, length, originalIndex }
     this.docFrequency = new Map(); // term -> number of docs containing term
+    this.indexMap = new Map();    // Issue 5: originalIndex -> array index for O(1) lookup
     this.avgDocLength = 0;
     this.totalDocs = 0;
   }
@@ -91,6 +92,7 @@ export class BM25 {
   index(documents) {
     this.documents = [];
     this.docFrequency.clear();
+    this.indexMap.clear();  // Issue 5: Clear index map on re-index
     
     let totalLength = 0;
     
@@ -104,13 +106,15 @@ export class BM25 {
         tf.set(token, (tf.get(token) || 0) + 1);
       }
       
-      this.documents.push({
+      const docEntry = {
         tokens,
         length: tokens.length,
         originalIndex: i,
         tokenSet,
         tf  // Pre-computed TF map
-      });
+      };
+      this.indexMap.set(i, this.documents.length);  // Issue 5: O(1) lookup
+      this.documents.push(docEntry);
       
       totalLength += tokens.length;
       
@@ -149,6 +153,7 @@ export class BM25 {
       tf
     };
     
+    this.indexMap.set(originalIndex, this.documents.length);  // Issue 5: O(1) lookup
     this.documents.push(doc);
     
     // Update document frequency for each unique term
@@ -170,8 +175,9 @@ export class BM25 {
    * @returns {boolean} True if document was found and removed
    */
   removeDocument(originalIndex) {
-    const docIdx = this.documents.findIndex(d => d.originalIndex === originalIndex);
-    if (docIdx === -1) return false;
+    // Issue 5: O(1) lookup using indexMap instead of O(n) findIndex
+    const docIdx = this.indexMap.get(originalIndex);
+    if (docIdx === undefined) return false;
     
     const doc = this.documents[docIdx];
     
@@ -192,8 +198,14 @@ export class BM25 {
       ? (oldTotalTokens - doc.length) / this.totalDocs 
       : 0;
     
-    // Remove from documents array
+    // Remove from documents array and update indexMap
     this.documents.splice(docIdx, 1);
+    this.indexMap.delete(originalIndex);
+    
+    // Issue 5: Update indexMap for shifted documents
+    for (let i = docIdx; i < this.documents.length; i++) {
+      this.indexMap.set(this.documents[i].originalIndex, i);
+    }
     
     return true;
   }
@@ -204,7 +216,7 @@ export class BM25 {
    * @returns {boolean} True if document exists
    */
   hasDocument(originalIndex) {
-    return this.documents.some(d => d.originalIndex === originalIndex);
+    return this.indexMap.has(originalIndex);  // Issue 5: O(1) lookup
   }
 
   /**
@@ -279,12 +291,18 @@ export class BM25 {
 
 /**
  * Reciprocal Rank Fusion (RRF) to combine multiple rankings
- * @deprecated Use weightedScoreFusion instead for intent-aware score fusion
+ * 
+ * @deprecated Since v1.0.0 - Use weightedScoreFusion instead for intent-aware score fusion.
+ *             This function is kept for backward compatibility but may be removed in v2.0.0.
+ *             Migration: Replace `reciprocalRankFusion([semanticResults, bm25Results])` with
+ *             `weightedScoreFusion(semanticResults, bm25Results, 0.6)`.
+ * 
  * @param {Array<Array<{index: number, score: number}>>} rankings - Multiple ranked lists
  * @param {number} k - RRF constant (default: 60)
  * @returns {Array<{index: number, score: number}>} Fused ranking
  */
 export function reciprocalRankFusion(rankings, k = 60) {
+  // Issue 6 Fix: Clear deprecation notice - kept for backward compatibility
   console.warn('[BM25] reciprocalRankFusion is deprecated, use weightedScoreFusion instead');
   const scores = new Map();
   

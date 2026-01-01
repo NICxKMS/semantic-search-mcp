@@ -54,7 +54,7 @@ const DEFAULT_CONFIG = {
     "vendor/",
     ".workspace-semantic-index-cache/"
   ],
-  batchSize: 100,
+  fileProcessingBatchSize: 100,  // Batch size for file processing (renamed from batchSize for clarity)
   maxFileSize: 1048576, // 1MB - skip files larger than this
   maxResults: 5,
   enableCache: true,

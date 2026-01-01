@@ -52,7 +52,7 @@
   "smartIndexing": true,
   "chunkSize": 25,
   "chunkOverlap": 5,
-  "batchSize": 128,
+  "fileProcessingBatchSize": 128,
   "maxFileSize": 1048576,
   "maxResults": 5,
   "enableCache": true,

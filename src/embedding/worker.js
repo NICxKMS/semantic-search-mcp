@@ -73,6 +73,8 @@ parentPort.on("message", async (message) => {
       parentPort.postMessage({ type: "error", error: error.message, batchId: message.batchId });
     }
   } else if (message.type === "shutdown") {
+    // Issue 9: Dispose embedder to prevent GPU memory leak
+    await embedder?.dispose?.();
     process.exit(0);
   }
 });

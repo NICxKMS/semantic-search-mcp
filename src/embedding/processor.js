@@ -38,7 +38,8 @@ export class EmbeddingProcessor {
     this.configureEnvironment(env);
     
     // Get device-specific pipeline options (hook)
-    const pipelineOptions = this.getPipelineOptions();
+    // Note: await supports both sync and async implementations
+    const pipelineOptions = await this.getPipelineOptions();
     
     // Create the pipeline
     this.embedder = await pipeline(

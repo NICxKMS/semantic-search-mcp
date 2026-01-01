@@ -6,6 +6,8 @@
  * with fallback to loop-unrolled JavaScript implementation.
  */
 
+import { log } from './logger.js';
+
 // SimSIMD lazy loading state
 let simsimd = null;
 let simdChecked = false;
@@ -25,13 +27,13 @@ async function checkSimd() {
     if (module.version) {
       simsimd = module;
       simdAvailable = true;
-      console.log(`[vector-math] SimSIMD ${module.version} - using native SIMD acceleration`);
+      log.info(`[vector-math] SimSIMD ${module.version} - using native SIMD acceleration`);
     } else {
-      console.log('[vector-math] SimSIMD JS fallback detected - using optimized JS instead (faster)');
+      log.info('[vector-math] SimSIMD JS fallback detected - using optimized JS instead (faster)');
       simdAvailable = false;
     }
   } catch (e) {
-    console.log('[vector-math] SimSIMD not installed - using JS fallback');
+    log.info('[vector-math] SimSIMD not installed - using JS fallback');
     simdAvailable = false;
   }
   return simdAvailable;

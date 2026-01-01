@@ -19,6 +19,19 @@ const WORKER_INIT_TIMEOUT_MS = 120000;  // 2 minutes for worker initialization
 const WORKER_BATCH_TIMEOUT_MS = 300000; // 5 minutes per batch processing
 
 export class CodebaseIndexer {
+  /**
+   * Issue 9 Note: Tight coupling between CodebaseIndexer and EmbeddingProcessor.
+   * 
+   * The indexer directly calls processor.supportsBatching() for conditional logic
+   * to decide between batch processing and single-item processing. This coupling
+   * exists because:
+   * 1. Performance optimization requires knowledge of processor capabilities
+   * 2. Worker distribution logic depends on batching support
+   * 3. Refactoring to use dependency injection would add complexity without benefit
+   * 
+   * This is an acceptable trade-off: the coupling is localized and well-documented.
+   * If processor API changes, only this file needs updating.
+   */
   constructor(processor, cache, config, server = null) {
     // V8 optimization (Task 4.1): Initialize ALL properties explicitly
     // This helps V8 create optimized hidden classes
@@ -30,9 +43,11 @@ export class CodebaseIndexer {
     this.workers = null;
     this.workerReady = null;
     this.isIndexing = false;
+    this.watcherActive = false;   // Issue 3: Track watcher status
+    this.watcherError = null;     // Issue 3: Track watcher error state
     
     // Now assign actual values
-    this.processor = processor;  // EmbeddingProcessor instance
+    this.processor = processor;  // EmbeddingProcessor instance (see Issue 9 note above)
     this.cache = cache;
     this.config = config;
     this.server = server;
@@ -192,34 +207,48 @@ export class CodebaseIndexer {
       const promise = new Promise((resolve, reject) => {
         const worker = this.workers[i];
         const batchId = `batch-${i}-${Date.now()}`;
+        let cleanedUp = false;
+        
+        /**
+         * Issue 2 Fix: Unified cleanup() function to prevent event listener leaks.
+         * Called in all exit paths: success, error, timeout.
+         * Uses cleanedUp flag to ensure cleanup only runs once.
+         */
+        const cleanup = () => {
+          if (cleanedUp) return;
+          cleanedUp = true;
+          clearTimeout(timeout);
+          worker.off("message", handler);
+          worker.off("error", errorHandler);
+        };
         
         // Timeout handler
         const timeout = setTimeout(() => {
-          worker.off("message", handler);
+          cleanup();
           log.info(`Worker ${i} timed out, falling back to single-threaded for this batch`);
-          // Return empty and let fallback handle it
-          resolve([]);
+          // Issue 4 Fix: Return structured result for tracking
+          resolve({ results: [], failed: true, error: 'timeout', chunks: workerChunks });
         }, WORKER_BATCH_TIMEOUT_MS);
 
         const handler = (msg) => {
           if (msg.batchId === batchId) {
-            clearTimeout(timeout);
-            worker.off("message", handler);
+            cleanup();
             if (msg.type === "results") {
-              resolve(msg.results);
+              resolve({ results: msg.results, failed: false, error: null, chunks: workerChunks });
             } else if (msg.type === "error") {
               log.info(`Worker ${i} error: ${msg.error}`);
-              resolve([]); // Return empty, don't reject - let fallback handle
+              // Issue 4 Fix: Return structured result instead of empty array
+              resolve({ results: [], failed: true, error: msg.error, chunks: workerChunks });
             }
           }
         };
 
         // Handle worker crash
         const errorHandler = (err) => {
-          clearTimeout(timeout);
-          worker.off("message", handler);
+          cleanup();
           log.info(`Worker ${i} crashed: ${err.message}`);
-          resolve([]); // Return empty, don't reject
+          // Issue 4 Fix: Return structured result for tracking
+          resolve({ results: [], failed: true, error: err.message, chunks: workerChunks });
         };
         worker.once("error", errorHandler);
 
@@ -233,14 +262,19 @@ export class CodebaseIndexer {
     // Wait for all workers with error recovery
     const workerResults = await Promise.all(workerPromises.map(p => p.promise));
     
+    // Issue 4 Fix: Handle structured results { results, failed, error, chunks }
     // Collect results and identify failed chunks that need retry
     const failedChunks = [];
     for (let i = 0; i < workerResults.length; i++) {
-      if (workerResults[i].length > 0) {
-        results.push(...workerResults[i]);
-      } else if (workerPromises[i].chunks.length > 0) {
+      const result = workerResults[i];
+      if (!result.failed && result.results.length > 0) {
+        results.push(...result.results);
+      } else if (result.failed && result.chunks && result.chunks.length > 0) {
         // Worker failed or timed out, need to retry these chunks
-        failedChunks.push(...workerPromises[i].chunks);
+        failedChunks.push(...result.chunks);
+        if (result.error) {
+          log.debug(`Worker batch ${i} failed: ${result.error}`);
+        }
       }
     }
 
@@ -613,9 +647,11 @@ export class CodebaseIndexer {
     this.sendProgress(10, 100, `Processing ${filesToProcess.length} changed files`);
 
     // Step 3: Determine batch size based on project size
+// Issue 7: Use fileProcessingBatchSize (with backward compat for old batchSize)
+    const configBatchSize = this.config.fileProcessingBatchSize || this.config.batchSize || 100;
     const adaptiveBatchSize = files.length > 10000 ? 500 :
-                              files.length > 1000 ? 200 : 
-                              this.config.batchSize || 100;
+                              files.length > 1000 ? 200 :
+                              configBatchSize;
 
     log.info(`Processing ${filesToProcess.length} files (batch size: ${adaptiveBatchSize})`);
 
@@ -802,6 +838,16 @@ export class CodebaseIndexer {
       // Debounce 300ms to batch rapid saves
       this.pendingFileEvents.set(filePath, setTimeout(async () => {
         this.pendingFileEvents.delete(filePath);
+        
+        // Skip if full indexing is in progress
+        if (this.isIndexing) {
+          if (this.config.verbose) {
+            const relativePath = path.relative(this.config.searchDirectory, filePath);
+            log.debug(`Skipping file change during indexAll: ${relativePath}`);
+          }
+          return;
+        }
+        
         const relativePath = path.relative(this.config.searchDirectory, filePath);
         log.info(`File ${eventType}: ${relativePath}`);
         await this.indexFile(filePath);
@@ -812,6 +858,7 @@ export class CodebaseIndexer {
     // @parcel/watcher is native C++ - instant startup, no initial scan blocking
     watcher.subscribe(this.config.searchDirectory, (err, events) => {
       if (err) {
+        this.watcherError = err.message;  // Issue 3: Track error state
         log.error(`File watcher error: ${err.message}`);
         return;
       }
@@ -843,8 +890,12 @@ export class CodebaseIndexer {
       ignore: this.config.excludePatterns || []
     }).then(subscription => {
       this.watcher = subscription;
+      this.watcherActive = true;
+      this.watcherError = null;
       log.info("File watcher enabled for incremental indexing");
     }).catch(err => {
+      this.watcherActive = false;
+      this.watcherError = err.message;
       log.error(`Failed to start file watcher: ${err.message}`);
     });
   }

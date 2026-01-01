@@ -31,6 +31,19 @@ import { serverLog, initLogging, getElapsed } from "./utils/logger.js";
 // Graceful shutdown handling
 let isShuttingDown = false;
 
+// Issue 1 Fix: Indexing state tracking for introspection
+// Allows external code to check if background indexing has completed
+let indexingComplete = false;
+let indexingError = null;
+
+/**
+ * Get the current indexing state
+ * @returns {{ complete: boolean, error: Error|null }}
+ */
+export function getIndexingState() {
+  return { complete: indexingComplete, error: indexingError };
+}
+
 async function gracefulShutdown(signal) {
   if (isShuttingDown) return;
   isShuttingDown = true;
@@ -148,11 +161,15 @@ async function initialize() {
   serverLog.withTime('Initialization complete', Date.now() - initStart);
 
   // Start indexing in background (non-blocking)
+  // Issue 1 Fix: Track state for introspection via getIndexingState()
   indexer.indexAll().then(() => {
+    indexingComplete = true;
     if (config.watchFiles) {
       indexer.setupFileWatcher();
     }
   }).catch(err => {
+    indexingComplete = true;  // Completed with error
+    indexingError = err;
     serverLog.error(`Background indexing failed: ${err.message}`);
   });
 }

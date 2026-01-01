@@ -2,6 +2,7 @@ import { EmbeddingProcessor } from './processor.js';
 import { gpuLog as log } from '../utils/logger.js';
 import { AsyncBatchQueue } from '../utils/async-queue.js';
 import path from 'path';
+import fs from 'fs/promises';
 
 /**
  * GPU-based embedding processor using @huggingface/transformers
@@ -30,6 +31,42 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
     this.dtype = config.dtype || (this.device === 'dml' ? 'fp16' : 'fp32');
     this.batchSize = config.embeddingBatchSize || 32;
     this.batchConcurrency = config.batchConcurrency || 3;
+    
+    /**
+     * Fix #4: Lazy async cache directory creation promise.
+     * Previous code used sync fs.mkdirSync which blocks the event loop.
+     * Now we create the directory asynchronously on first access.
+     * @type {Promise<string|null>|null}
+     */
+    this._cacheDirectoryPromise = null;
+  }
+  
+  /**
+   * Fix #4: Lazily ensure cache directory exists asynchronously.
+   * Returns the optimized model file path or null if directory creation fails.
+   * This replaces the sync fs.mkdirSync that blocked the event loop.
+   * @returns {Promise<string|null>}
+   */
+  async _ensureCacheDirectory() {
+    if (!this.config.cacheDirectory) return null;
+    
+    // Lazy initialization - create promise only once
+    if (!this._cacheDirectoryPromise) {
+      this._cacheDirectoryPromise = (async () => {
+        try {
+          await fs.mkdir(this.config.cacheDirectory, { recursive: true });
+          return path.join(
+            this.config.cacheDirectory,
+            `model_optimized_${this.device}_${this.dtype}.onnx`
+          );
+        } catch (err) {
+          // Silently skip if directory creation fails
+          // The feature is optional optimization only
+          return null;
+        }
+      })();
+    }
+    return this._cacheDirectoryPromise;
   }
 
   // ============ Protected Hooks ============
@@ -51,29 +88,25 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
    * Limitation: ONNX Runtime saves the optimized model but doesn't auto-load it.
    * Transformers.js loads from HuggingFace cache, so the optimized model is
    * primarily useful for debugging or manual loading scenarios.
+   * 
+   * Fix #4: Made async to avoid blocking event loop with sync fs operations.
+   * The optimizedModelFilePath is set asynchronously via _ensureCacheDirectory().
    */
-  getPipelineOptions() {
+  async getPipelineOptions() {
     const sessionOptions = {
       graphOptimizationLevel: 'all',
       executionMode: 'sequential',
       enableMemPattern: false,
     };
 
-    // Only set optimizedModelFilePath if cache directory exists
-    // This avoids ONNX Runtime errors when the directory doesn't exist
-    if (this.config.cacheDirectory) {
-      try {
-        const fs = require('fs');
-        // Ensure directory exists synchronously (called once during init)
-        fs.mkdirSync(this.config.cacheDirectory, { recursive: true });
-        sessionOptions.optimizedModelFilePath = path.join(
-          this.config.cacheDirectory,
-          `model_optimized_${this.device}_${this.dtype}.onnx`
-        );
-      } catch (err) {
-        // Silently skip if directory creation fails
-        // The feature is optional optimization only
-      }
+    /**
+     * Fix #4: Use async cache directory creation instead of sync fs.mkdirSync.
+     * Previous code used CommonJS require('fs') and blocking mkdirSync.
+     * Now we use the lazy async getter which ensures directory exists.
+     */
+    const optimizedModelPath = await this._ensureCacheDirectory();
+    if (optimizedModelPath) {
+      sessionOptions.optimizedModelFilePath = optimizedModelPath;
     }
     
     return {

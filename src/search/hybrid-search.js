@@ -5,6 +5,33 @@ import { preprocessQuery, splitCodeIdentifiers, detectQueryIntent } from "./quer
 import { BM25, weightedScoreFusion } from "./bm25.js";
 import { searchLog as log } from "../utils/logger.js";
 
+/**
+ * Fix #5: Validate that a file path is safely within the search directory.
+ * Prevents path traversal attacks where malicious cache entries could
+ * reference files outside the intended search scope.
+ * 
+ * @param {string} filePath - Absolute path to validate
+ * @param {string} searchDirectory - The base directory files must be within
+ * @returns {boolean} True if path is safely within searchDirectory
+ */
+function isPathWithinDirectory(filePath, searchDirectory) {
+  // Normalize both paths to handle different separators and resolve .. segments
+  const normalizedFile = path.normalize(filePath);
+  const normalizedBase = path.normalize(searchDirectory);
+  
+  // Get relative path from search directory to file
+  const relativePath = path.relative(normalizedBase, normalizedFile);
+  
+  // Path is unsafe if:
+  // 1. It's absolute (starts with / or drive letter on Windows)
+  // 2. It traverses upward (starts with ..)
+  // 3. It's exactly '..' 
+  const isAbsolute = path.isAbsolute(relativePath);
+  const traversesUp = relativePath.startsWith('..') || relativePath.startsWith('..' + path.sep);
+  
+  return !isAbsolute && !traversesUp;
+}
+
 export class HybridSearch {
   constructor(processor, cache, config) {
     // V8 optimization: Initialize ALL properties explicitly first
@@ -56,11 +83,23 @@ export class HybridSearch {
   async search(query, maxResults, options = {}) {
     const startTime = Date.now();
     
+    // Issue 5 Fix: Maximum query length to prevent DoS attacks
+    const MAX_QUERY_LENGTH = 10000;
+    
     // Input validation
     if (!query || typeof query !== 'string' || !query.trim()) {
       return {
         results: [],
         message: "Please provide a search query.",
+        diagnostics: null
+      };
+    }
+    
+    // Issue 5 Fix: Validate query length before processing
+    if (query.length > MAX_QUERY_LENGTH) {
+      return {
+        results: [],
+        message: `Query too long. Maximum length is ${MAX_QUERY_LENGTH} characters.`,
         diagnostics: null
       };
     }
@@ -84,17 +123,29 @@ export class HybridSearch {
       chunkToIndex.set(vectorStore[i], i);
     }
 
-    // === Optional file type filtering ===
-    let searchableStore = vectorStore;
-    let filteredCount = 0;
+    /**
+     * Fix #5: Filter out chunks with paths outside the search directory.
+     * This prevents path traversal vulnerabilities where malicious or corrupted
+     * cache entries could reference files outside the intended search scope.
+     * Validates that relative paths don't start with '..' and aren't absolute.
+     */
+    const searchDirectory = this.config.searchDirectory;
+    let searchableStore = vectorStore.filter(chunk => 
+      isPathWithinDirectory(chunk.file, searchDirectory)
+    );
+    let filteredCount = vectorStore.length - searchableStore.length;
     
+    // === Optional file type filtering ===
     if (options.fileTypes && options.fileTypes.length > 0) {
-      const allowedExts = new Set(options.fileTypes.map(ext => ext.startsWith('.') ? ext : `.${ext}`));
-      searchableStore = vectorStore.filter(chunk => {
+      // Issue 4: Filter to only valid string elements to prevent crash on .startsWith()
+      const validFileTypes = options.fileTypes.filter(ext => typeof ext === 'string' && ext.length > 0);
+      const allowedExts = new Set(validFileTypes.map(ext => ext.startsWith('.') ? ext : `.${ext}`));
+      const beforeFilter = searchableStore.length;
+      searchableStore = searchableStore.filter(chunk => {
         const ext = path.extname(chunk.file);
         return allowedExts.has(ext);
       });
-      filteredCount = vectorStore.length - searchableStore.length;
+      filteredCount += beforeFilter - searchableStore.length;
     }
 
     if (searchableStore.length === 0) {

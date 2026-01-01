@@ -9,6 +9,10 @@ import path from "path";
 import { estimateTokens, getChunkingParams } from "./tokenizer.js";
 import { getChunkingPattern } from "./patterns/chunking-patterns.js";
 
+// Chunking constants
+const MIN_LINES_BEFORE_SPLIT = 3;   // Minimum lines before allowing a natural boundary split
+const MIN_CHUNK_LENGTH = 20;        // Minimum trimmed chunk length to be considered valid
+
 /**
  * Intelligent chunking with token limit awareness
  * Tries to split by function/class boundaries while respecting token limits
@@ -42,14 +46,14 @@ export function smartChunk(content, file, config) {
     // Check if this is a good split point (function/class boundary)
     const isNaturalBoundary = 
       langPattern.test(line.trim()) && 
-      currentChunk.length > 3; // At least a few lines before splitting
+      currentChunk.length > MIN_LINES_BEFORE_SPLIT;
     
     // Split if we exceed limit OR at a good split point when near limit
     const shouldSplit = wouldExceedLimit || (isNaturalBoundary && currentTokenCount > targetTokens * 0.6);
 
     if (shouldSplit && currentChunk.length > 0) {
       const chunkText = currentChunk.join("\n");
-      if (chunkText.trim().length > 20) {
+      if (chunkText.trim().length > MIN_CHUNK_LENGTH) {
         chunks.push({
           text: chunkText,
           startLine: chunkStartLine + 1,
@@ -90,7 +94,7 @@ export function smartChunk(content, file, config) {
   // Add remaining chunk
   if (currentChunk.length > 0) {
     const chunkText = currentChunk.join("\n");
-    if (chunkText.trim().length > 20) {
+    if (chunkText.trim().length > MIN_CHUNK_LENGTH) {
       chunks.push({
         text: chunkText,
         startLine: chunkStartLine + 1,

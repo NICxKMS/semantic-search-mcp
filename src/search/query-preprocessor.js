@@ -165,6 +165,11 @@ export function preprocessQuery(query, config = {}) {
 
 /**
  * Generate multiple query variants for multi-query search (optional)
+ * 
+ * TODO: This function is exported for future use in multi-query retrieval strategies.
+ * Currently not called internally - reserved for advanced search implementations
+ * such as HyDE (Hypothetical Document Embeddings) or query expansion techniques.
+ * 
  * @param {string} query - Raw user query
  * @returns {string[]} Array of query variants
  */
