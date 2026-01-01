@@ -42,6 +42,21 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
   }
   
   /**
+   * Sanitize model name for filesystem safety.
+   * Removes or replaces characters that are invalid in filenames on Windows/Unix.
+   * @param {string} modelName - Raw model name (e.g., "Xenova/all-MiniLM-L6-v2")
+   * @returns {string} Filesystem-safe model name (e.g., "all-MiniLM-L6-v2")
+   */
+  _sanitizeModelName(modelName) {
+    if (!modelName) return 'unknown';
+    // Extract the model name after the last slash (remove organization prefix)
+    const baseName = modelName.split('/').pop() || modelName;
+    // Replace any remaining invalid filesystem characters
+    // Invalid on Windows: \ / : * ? " < > |
+    return baseName.replace(/[\\/:*?"<>|]/g, '-');
+  }
+  
+  /**
    * Fix #4: Lazily ensure cache directory exists asynchronously.
    * Returns the optimized model file path or null if directory creation fails.
    * This replaces the sync fs.mkdirSync that blocked the event loop.
@@ -55,9 +70,10 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
       this._cacheDirectoryPromise = (async () => {
         try {
           await fs.mkdir(this.config.cacheDirectory, { recursive: true });
+          const sanitizedModel = this._sanitizeModelName(this.config.embeddingModel);
           return path.join(
             this.config.cacheDirectory,
-            `model_optimized_${this.device}_${this.dtype}.onnx`
+            `model_optimized_${sanitizedModel}_${this.device}_${this.dtype}.onnx`
           );
         } catch (err) {
           // Silently skip if directory creation fails

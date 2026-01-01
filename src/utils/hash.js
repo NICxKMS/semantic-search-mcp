@@ -12,7 +12,7 @@ import { createReadStream } from "fs";
  * Uses less memory than loading entire file
  * 
  * @param {string} filePath - Absolute path to file
- * @returns {Promise<string>} SHA-256 hex digest (faster than MD5 for large files)
+ * @returns {Promise<string>} SHA-256 hex digest (faster than sha256 for large files)
  */
 export async function streamHashFile(filePath) {
   return new Promise((resolve, reject) => {
@@ -26,12 +26,11 @@ export async function streamHashFile(filePath) {
 }
 
 /**
- * Generate MD5 hash for file content to detect changes
- * For backward compatibility, still uses MD5
+ * Generate sha256 hash for file content to detect changes
  * 
  * @param {string} content - File content to hash
- * @returns {string} MD5 hex digest
+ * @returns {string} sha256 hex digest
  */
 export function hashContent(content) {
-  return crypto.createHash("md5").update(content).digest("hex");
+  return crypto.createHash("sha256").update(content).digest("hex");
 }

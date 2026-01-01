@@ -18,7 +18,11 @@ let embedder = null;
 // Initialize the embedding model once when worker starts
 async function initializeEmbedder() {
   if (!embedder) {
-    embedder = await pipeline("feature-extraction", workerData.embeddingModel);
+    const options = {};
+    if (workerData.dtype) {
+      options.dtype = workerData.dtype;
+    }
+    embedder = await pipeline("feature-extraction", workerData.embeddingModel, options);
   }
   return embedder;
 }

@@ -411,12 +411,12 @@ export function cosineSimilaritySIMD(a, b) {
 **Current State (`hash.js`):**
 ```javascript
 export function hashContent(content) {
-  return crypto.createHash("md5").update(content).digest("hex");
+  return crypto.createHash("sha256").update(content).digest("hex");
 }
 ```
 
 **Problem:**
-MD5 is cryptographic (slow). For content hashing, we only need collision resistance.
+sha256 is cryptographic (slow). For content hashing, we only need collision resistance.
 
 **Proposed Solution:**
 ```javascript
@@ -433,7 +433,7 @@ export function hashContent(content) {
 ```
 
 **Benchmark (1MB file):**
-- MD5: 5.2ms
+- sha256: 5.2ms
 - SHA-256: 3.1ms (40% faster on modern CPUs)
 - xxHash64: 0.8ms (6× faster)
 

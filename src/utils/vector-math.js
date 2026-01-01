@@ -6,7 +6,9 @@
  * with fallback to loop-unrolled JavaScript implementation.
  */
 
-import { log } from './logger.js';
+import { createLogger } from './logger.js';
+
+const log = createLogger('VectorMath');
 
 // SimSIMD lazy loading state
 let simsimd = null;

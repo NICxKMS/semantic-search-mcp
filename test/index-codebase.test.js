@@ -17,7 +17,7 @@ import {
   createMockRequest,
   measureTime 
 } from './helpers.js';
-import * as IndexCodebaseFeature from '../src/indexing/indexer.js';
+import * as IndexCodebaseFeature from '../src/tools/index-tool.js';
 import { CodebaseIndexer } from '../src/indexing/indexer.js';
 
 describe('CodebaseIndexer', () => {
@@ -128,7 +128,7 @@ describe('CodebaseIndexer', () => {
 
   describe('File Discovery', () => {
     it('should discover files matching configured extensions', async () => {
-      const files = await fixtures.indexer.discoverFiles();
+      const files = await fixtures.indexer.fileDiscovery.discover();
       
       expect(files.length).toBeGreaterThan(0);
       
@@ -141,7 +141,7 @@ describe('CodebaseIndexer', () => {
     });
     
     it('should exclude files in excluded directories', async () => {
-      const files = await fixtures.indexer.discoverFiles();
+      const files = await fixtures.indexer.fileDiscovery.discover();
       
       // No files from node_modules
       const nodeModulesFiles = files.filter(f => f.includes('node_modules'));
@@ -185,7 +185,7 @@ describe('Index Codebase Tool Handler', () => {
     it('should have correct tool definition', () => {
       const toolDef = IndexCodebaseFeature.getToolDefinition();
       
-      expect(toolDef.name).toBe('b_index_codebase');
+      expect(toolDef.name).toBe('index_codebase');
       expect(toolDef.description).toContain('reindex');
       expect(toolDef.inputSchema.properties.force).toBeDefined();
       expect(toolDef.inputSchema.properties.force.type).toBe('boolean');
@@ -194,7 +194,7 @@ describe('Index Codebase Tool Handler', () => {
 
   describe('Tool Handler', () => {
     it('should return success message on completed indexing', async () => {
-      const request = createMockRequest('b_index_codebase', { force: false });
+      const request = createMockRequest('index_codebase', { force: false });
       const result = await IndexCodebaseFeature.handleToolCall(request, fixtures.indexer);
       
       expect(result.content[0].text).toContain('reindexed successfully');
@@ -209,7 +209,7 @@ describe('Index Codebase Tool Handler', () => {
       fixtures.cache.fileHashes = new Map();
       
       const promise1 = IndexCodebaseFeature.handleToolCall(
-        createMockRequest('b_index_codebase', { force: true }), 
+        createMockRequest('index_codebase', { force: true }), 
         fixtures.indexer
       );
       
@@ -217,7 +217,7 @@ describe('Index Codebase Tool Handler', () => {
       
       // Second concurrent call
       const result2 = await IndexCodebaseFeature.handleToolCall(
-        createMockRequest('b_index_codebase', { force: false }), 
+        createMockRequest('index_codebase', { force: false }), 
         fixtures.indexer
       );
       
@@ -230,13 +230,13 @@ describe('Index Codebase Tool Handler', () => {
     it('should handle force parameter correctly', async () => {
       // First index
       await IndexCodebaseFeature.handleToolCall(
-        createMockRequest('b_index_codebase', { force: true }), 
+        createMockRequest('index_codebase', { force: true }), 
         fixtures.indexer
       );
       
       // Non-force should skip unchanged
       const result = await IndexCodebaseFeature.handleToolCall(
-        createMockRequest('b_index_codebase', { force: false }), 
+        createMockRequest('index_codebase', { force: false }), 
         fixtures.indexer
       );
       

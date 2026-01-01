@@ -35,9 +35,14 @@ export class CpuEmbeddingProcessor extends EmbeddingProcessor {
 
   /**
    * CPU uses default pipeline options (no device specification)
+   * Pass dtype from config if specified to avoid TJS warnings
    */
   getPipelineOptions() {
-    return {};
+    const options = {};
+    if (this.config.dtype) {
+      options.dtype = this.config.dtype;
+    }
+    return options;
   }
 
   /**

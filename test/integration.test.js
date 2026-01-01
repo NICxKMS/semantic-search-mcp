@@ -15,7 +15,7 @@ import {
   createMockRequest,
   measureTime 
 } from './helpers.js';
-import * as IndexCodebaseFeature from '../src/indexing/indexer.js';
+import * as IndexCodebaseFeature from '../src/tools/index-tool.js';
 import * as ClearCacheFeature from '../src/tools/clear-cache.js';
 
 describe('Concurrent Indexing', () => {
@@ -39,8 +39,8 @@ describe('Concurrent Indexing', () => {
   });
   
   it('should only run one indexer at a time', async () => {
-    const request1 = createMockRequest('b_index_codebase', { force: true });
-    const request2 = createMockRequest('b_index_codebase', { force: false });
+    const request1 = createMockRequest('index_codebase', { force: true });
+    const request2 = createMockRequest('index_codebase', { force: false });
     
     // Start first indexing
     const promise1 = IndexCodebaseFeature.handleToolCall(request1, fixtures.indexer);
@@ -210,7 +210,7 @@ describe('Tool Handler Response Quality', () => {
     await new Promise(resolve => setTimeout(resolve, 50));
     
     // Second call via handler
-    const request = createMockRequest('b_index_codebase', { force: false });
+    const request = createMockRequest('index_codebase', { force: false });
     const result = await IndexCodebaseFeature.handleToolCall(request, fixtures.indexer);
     
     await promise1;

@@ -74,7 +74,7 @@ export class CacheClearer {
       const files = await fs.readdir(cacheDir);
       
       // Find and delete optimized model files
-      // Pattern: model_optimized_*.onnx (e.g., model_optimized_dml_fp16.onnx)
+      // Pattern: model_optimized_*.onnx (e.g., model_optimized_all-MiniLM-L6-v2_dml_fp16.onnx)
       for (const file of files) {
         if (file.startsWith('model_optimized_') && file.endsWith('.onnx')) {
           const filePath = path.join(cacheDir, file);

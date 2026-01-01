@@ -59,7 +59,7 @@ smart-semantic-search-mcp/
 ### lib/utils.js
 
 - **cosineSimilarity()** - Vector similarity calculation
-- **hashContent()** - MD5 hashing for change detection
+- **hashContent()** - sha256 hashing for change detection
 - **smartChunk()** - Language-aware code chunking
 
 ### lib/bm25.js
@@ -237,7 +237,7 @@ format output - markdown with syntax highlighting
 - **First Run**: Download model (~90MB), index all files, save cache
 - **Subsequent Runs**: Load cache from disk, quick mtime check skips unchanged
 - **File Changes**: Incremental updates via file watcher
-- **Hash Format**: `mtime:size:content_md5` for fast change detection
+- **Hash Format**: `mtime:size:content_sha256` for fast change detection
 
 ### Memory Usage
 
