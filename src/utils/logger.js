@@ -1,24 +1,28 @@
 /**
  * Centralized Logging Utility
  * 
- * Provides consistent, level-based logging with timing and progress bar.
- * All output goes to stderr to keep stdout clean for MCP protocol.
+ * Facade for the core LogManager.
+ * preserves the existing API surface for backward compatibility.
  */
 
-// Log levels
-export const LogLevel = {
-  DEBUG: 0,
-  INFO: 1,
-  WARN: 2,
-  ERROR: 3,
-  SILENT: 4
-};
+import { logManager, LogLevel } from "../core/log-manager.js";
 
-// Current log level (can be set via config or env)
-let currentLevel = LogLevel.INFO;
+// Export LogLevel enum
+export { LogLevel };
 
 // Track timing for steps
 const timers = new Map();
+
+// Cleanup abandoned timers older than 5 minutes (prevents memory leak)
+const TIMER_MAX_AGE_MS = 300000;
+setInterval(() => {
+  const now = Date.now();
+  for (const [id, timer] of timers.entries()) {
+    if (now - timer.start > TIMER_MAX_AGE_MS) {
+      timers.delete(id);
+    }
+  }
+}, TIMER_MAX_AGE_MS).unref(); // unref() prevents interval from blocking process exit
 
 // Startup time for total elapsed
 const startupTime = Date.now();
@@ -35,32 +39,20 @@ function formatDuration(ms) {
 }
 
 /**
- * Core log function - clean format: [Component] message
- */
-function log(level, tag, message, data = null) {
-  if (level < currentLevel) return;
-  
-  let output = `[${tag}] ${message}`;
-  if (data !== null && data !== undefined) {
-    if (typeof data === 'object') {
-      output += ` ${JSON.stringify(data)}`;
-    } else {
-      output += ` ${data}`;
-    }
-  }
-  
-  console.error(output);
-}
-
-/**
  * Logger interface for a specific component
  */
 export function createLogger(tag) {
   return {
-    debug: (msg, data) => log(LogLevel.DEBUG, tag, msg, data),
-    info: (msg, data) => log(LogLevel.INFO, tag, msg, data),
-    warn: (msg, data) => log(LogLevel.WARN, tag, msg, data),
-    error: (msg, data) => log(LogLevel.ERROR, tag, msg, data),
+    debug: (msg, data) => logManager.debug(tag, msg, data),
+    info: (msg, data) => logManager.info(tag, msg, data),
+    success: (msg, data) => logManager.success(tag, msg, data),
+    warn: (msg, data) => logManager.warn(tag, msg, data),
+    error: (msg, data) => logManager.error(tag, msg, data),
+    
+    /**
+     * Print a phase banner for clear workflow separation
+     */
+    phase: (phaseName) => logManager.phase(tag, phaseName),
     
     /**
      * Start a timed operation
@@ -81,7 +73,7 @@ export function createLogger(tag) {
       
       const duration = Date.now() - timer.start;
       timers.delete(id);
-      log(LogLevel.INFO, tag, `${message || timer.label} (${formatDuration(duration)})`);
+      logManager.info(tag, `${message || timer.label} (${formatDuration(duration)})`);
       return duration;
     },
     
@@ -93,11 +85,11 @@ export function createLogger(tag) {
       try {
         const result = await fn();
         const duration = Date.now() - start;
-        log(LogLevel.INFO, tag, `${label} (${formatDuration(duration)})`);
+        logManager.info(tag, `${label} (${formatDuration(duration)})`);
         return result;
       } catch (error) {
         const duration = Date.now() - start;
-        log(LogLevel.ERROR, tag, `${label} failed (${formatDuration(duration)}): ${error.message}`);
+        logManager.error(tag, `${label} failed (${formatDuration(duration)}): ${error.message}`);
         throw error;
       }
     },
@@ -106,13 +98,14 @@ export function createLogger(tag) {
      * Log with inline duration
      */
     withTime: (msg, durationMs) => {
-      log(LogLevel.INFO, tag, `${msg} (${formatDuration(durationMs)})`);
+      logManager.info(tag, `${msg} (${formatDuration(durationMs)})`);
     }
   };
 }
 
 /**
  * Progress Bar - updates in-place with debouncing
+ * Now coordinates with LogManager to prevent visual corruption.
  */
 export class ProgressBar {
   constructor(tag, options = {}) {
@@ -139,6 +132,7 @@ export class ProgressBar {
   start(state) {
     this.update(state);
     this.isStarted = true;
+    logManager.registerProgressBar(this);
     this.render();
   }
   
@@ -196,7 +190,7 @@ export class ProgressBar {
       : 0;
     
     // Build progress bar (ASCII for Windows compatibility)
-    const filled = Math.round((filePercent / 100) * this.barWidth);
+    const filled = Math.min(this.barWidth, Math.round((filePercent / 100) * this.barWidth));
     const empty = this.barWidth - filled;
     const bar = '#'.repeat(filled) + '-'.repeat(empty);
     
@@ -225,6 +219,7 @@ export class ProgressBar {
       `${chunksPerSec} c/s | ${rightText}`;
     
     // Clear line and write status (using \r to return to start of line)
+    // LogManager handles line clearing if it interrupts, but we clear line here for our own updates
     process.stderr.write(`\r\x1b[K${status}`);
   }
   
@@ -239,6 +234,8 @@ export class ProgressBar {
     }
     
     this.isComplete = true;
+    logManager.unregisterProgressBar(this);
+    
     const elapsed = Date.now() - this.startTime;
     
     // Print newline to preserve current progress bar, then print summary
@@ -247,7 +244,7 @@ export class ProgressBar {
     const msg = summary || 
       `Complete: ${this.chunksProcessed} chunks from ${this.filesProcessed} files`;
     
-    log(LogLevel.INFO, this.tag, `${msg} (${formatDuration(elapsed)})`);
+    logManager.info(this.tag, `${msg} (${formatDuration(elapsed)})`);
   }
   
   /**
@@ -260,8 +257,10 @@ export class ProgressBar {
     }
     
     this.isComplete = true;
+    logManager.unregisterProgressBar(this);
+    
     process.stderr.write('\r\x1b[K');
-    log(LogLevel.ERROR, this.tag, reason || 'Cancelled');
+    logManager.error(this.tag, reason || 'Cancelled');
   }
 }
 
@@ -270,9 +269,14 @@ export class ProgressBar {
  */
 export function setLogLevel(level) {
   if (typeof level === 'string') {
-    currentLevel = LogLevel[level.toUpperCase()] ?? LogLevel.INFO;
+    const parsed = LogLevel[level.toUpperCase()];
+    if (parsed !== undefined) {
+      logManager.setLevel(parsed);
+    } else {
+      logManager.setLevel(LogLevel.INFO);
+    }
   } else {
-    currentLevel = level;
+    logManager.setLevel(level);
   }
 }
 
@@ -280,7 +284,7 @@ export function setLogLevel(level) {
  * Get current log level
  */
 export function getLogLevel() {
-  return currentLevel;
+  return logManager.level;
 }
 
 /**
@@ -320,4 +324,3 @@ export default {
   initLogging,
   getElapsed
 };
-// test change

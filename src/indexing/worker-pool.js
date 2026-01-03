@@ -6,6 +6,7 @@
  */
 
 import path from "path";
+import fs from "fs";
 import os from "os";
 import { Worker } from "worker_threads";
 import { fileURLToPath } from "url";
@@ -16,6 +17,29 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Timeout constants (in milliseconds)
 const WORKER_INIT_TIMEOUT_MS = 120000;  // 2 minutes for worker initialization
 const WORKER_BATCH_TIMEOUT_MS = 300000; // 5 minutes per batch processing
+
+/**
+ * Find worker.js file across different contexts (source, bundled, global install)
+ * @returns {string|null}
+ */
+function findWorkerPath() {
+  const candidates = [
+    // Source: when running from src/indexing/worker-pool.js
+    path.join(__dirname, "../embedding/worker.js"),
+    // Bundled: worker might be in same directory as bundle
+    path.join(__dirname, "worker.js"),
+    // Bundled: worker might be relative to dist
+    path.join(__dirname, "embedding", "worker.js"),
+  ];
+  
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  
+  return null;
+}
 
 /**
  * Manages a pool of worker threads for parallel embedding processing.
@@ -76,13 +100,20 @@ export class WorkerPool {
       return;
     }
 
+    // Find worker file (handles source, bundled, global install contexts)
+    const workerPath = findWorkerPath();
+    if (!workerPath) {
+      log.info("Worker file not found, falling back to single-threaded mode");
+      this._initialized = true;
+      return;
+    }
+
     if (this.config.verbose) {
       log.info(`Worker config: workerThreads=${this.config.workerThreads}, resolved to ${numWorkers}`);
+      log.info(`Worker path: ${workerPath}`);
     }
 
     log.info(`Initializing ${numWorkers} worker threads...`);
-    
-    const workerPath = path.join(__dirname, "../embedding/worker.js");
     
     for (let i = 0; i < numWorkers; i++) {
       try {

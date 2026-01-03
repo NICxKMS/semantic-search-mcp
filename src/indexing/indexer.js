@@ -13,7 +13,7 @@
 
 import path from "path";
 import os from "os";
-import { smartChunk } from "../text/chunker.js";
+import { smartChunk, getChunkingStats, resetChunkingStats } from "../text/chunker.js";
 import { isWorkerCompatible } from "../embedding/detector.js";
 import { indexerLog as log, ProgressBar } from "../utils/logger.js";
 import { extractSymbols } from "../search/symbol-patterns.js";
@@ -23,6 +23,7 @@ import { FileDiscovery } from "./file-discovery.js";
 import { FileChangeDetector } from "./file-change-detector.js";
 import { FileWatcher } from "./file-watcher.js";
 import { ProgressReporter } from "./progress-reporter.js";
+import { treeSitterPool } from "../text/tree-sitter-pool.js";
 
 /**
  * Orchestrates codebase indexing by coordinating specialized components.
@@ -114,9 +115,6 @@ export class CodebaseIndexer {
    */
   async indexFile(file) {
     const fileName = path.basename(file);
-    if (this.config.verbose) {
-      log.info(`Processing: ${fileName}...`);
-    }
     
     try {
       const fileInfo = await this.changeDetector.checkFile(file);
@@ -130,14 +128,12 @@ export class CodebaseIndexer {
 
       const { content, hash } = fileInfo;
       
-      if (this.config.verbose) {
-        log.info(`Indexing ${fileName}...`);
-      }
+      // Logging removed (redundant)
       
       // Remove old chunks for this file
       this.cache.removeFileFromStore(file);
       
-      const chunks = smartChunk(content, file, this.config);
+      const chunks = await smartChunk(content, file, this.config);
       let addedChunks = 0;
 
       // Use processor for embedding
@@ -164,11 +160,11 @@ export class CodebaseIndexer {
               });
               addedChunks++;
             } else {
-              log.info(`Failed to embed chunk in ${fileName}:`, result.error);
+              log.warn(`Failed to embed chunk in ${fileName}:`, result.error);
             }
           }
         } catch (batchError) {
-          log.info(`Batch failed for ${fileName}:`, batchError.message);
+          log.warn(`Batch failed for ${fileName}:`, batchError.message);
         }
       } else {
         const ext = path.extname(file).slice(1);
@@ -187,7 +183,7 @@ export class CodebaseIndexer {
             });
             addedChunks++;
           } catch (embeddingError) {
-            log.info(`Failed to embed chunk in ${fileName}:`, embeddingError.message);
+            log.warn(`Failed to embed chunk in ${fileName}:`, embeddingError.message);
           }
         }
       }
@@ -198,7 +194,7 @@ export class CodebaseIndexer {
       }
       return addedChunks;
     } catch (error) {
-      log.info(`Error indexing ${fileName}:`, error.message);
+      log.error(`Error indexing ${fileName}:`, error);
       return 0;
     }
   }
@@ -225,8 +221,11 @@ export class CodebaseIndexer {
 
       const totalStartTime = Date.now();
       log.info(`Starting optimized indexing in ${this.config.searchDirectory}...`);
-      
-      // Step 1: Parallel initialization
+    
+    // Reset chunking stats for this run
+    resetChunkingStats();
+    
+    // Step 1: Parallel initialization
       const processorReadyPromise = this.ensureProcessorReady();
       const files = await this.fileDiscovery.discover();
       await processorReadyPromise;
@@ -238,6 +237,10 @@ export class CodebaseIndexer {
       }
 
       this.progressReporter.sendDiscoveryComplete(files.length);
+
+      // Step 1.5: Pre-download grammars in parallel (non-blocking for other extensions)
+      const extensions = [...new Set(files.map(f => path.extname(f).slice(1).toLowerCase()))];
+      await treeSitterPool.prefetchGrammarsForExtensions(extensions);
 
       // Step 2: Prune deleted/excluded files
       if (!force) {
@@ -280,9 +283,13 @@ export class CodebaseIndexer {
       }
 
       // Save and return results
-      const totalTime = ((Date.now() - totalStartTime) / 1000).toFixed(1);
-      this.progressReporter.send(100, 100, `Complete: ${totalChunks} chunks in ${totalTime}s`);
-      await this.cache.save();
+    const totalTime = ((Date.now() - totalStartTime) / 1000).toFixed(1);
+    this.progressReporter.send(100, 100, `Complete: ${totalChunks} chunks in ${totalTime}s`);
+    
+    // Log chunking stats
+    this._logChunkingStats();
+    
+    await this.cache.save();
       
       const vectorStore = this.cache.getVectorStore();
       return {
@@ -399,7 +406,7 @@ export class CodebaseIndexer {
 
     for (let i = 0; i < filesToProcess.length; i += batchSize) {
       const batch = filesToProcess.slice(i, i + batchSize);
-      const allChunks = this._chunkBatch(batch);
+      const allChunks = await this._chunkBatch(batch);
       
       discoveredChunks = Math.max(discoveredChunks, progress.chunksProcessed + allChunks.length);
 
@@ -437,13 +444,14 @@ export class CodebaseIndexer {
   /**
    * Generate chunks for a batch of files.
    * @private
+   * @returns {Promise<Array>}
    */
-  _chunkBatch(batch) {
+  async _chunkBatch(batch) {
     const allChunks = [];
     
     for (const { file, content, hash } of batch) {
       this.cache.removeFileFromStore(file);
-      const chunks = smartChunk(content, file, this.config);
+      const chunks = await smartChunk(content, file, this.config);
       
       for (const chunk of chunks) {
         allChunks.push({
@@ -498,5 +506,40 @@ export class CodebaseIndexer {
     }
 
     return storedCount;
+  }
+
+  /**
+   * Log chunking statistics showing tree-sitter vs regex usage
+   * @private
+   */
+  _logChunkingStats() {
+    const stats = getChunkingStats();
+    const total = stats.treeSitter.total + stats.regex.total;
+    
+    if (total === 0) return;
+
+    const tsPercent = ((stats.treeSitter.total / total) * 100).toFixed(1);
+    
+    // Log summary
+    log.info(`Chunking stats: Tree-sitter: ${stats.treeSitter.total}/${total} files (${tsPercent}%), Regex: ${stats.regex.total}/${total}`);
+    
+    // Log by language if verbose
+    if (this.config.verbose) {
+      // Tree-sitter languages
+      const tsLangs = Object.entries(stats.treeSitter.byExt)
+        .map(([ext, count]) => `${ext}:${count}`)
+        .join(', ');
+      if (tsLangs) {
+        log.info(`[Chunking] Tree-sitter langs: ${tsLangs}`);
+      }
+      
+      // Regex fallback languages
+      const regexLangs = Object.entries(stats.regex.byExt)
+        .map(([ext, count]) => `${ext}:${count}`)
+        .join(', ');
+      if (regexLangs) {
+        log.info(`[Chunking] Regex fallback: ${regexLangs}`);
+      }
+    }
   }
 }

@@ -1,94 +1,6017 @@
 #!/usr/bin/env node
-import{McpServer as Ps}from"@modelcontextprotocol/sdk/server/mcp.js";import{StdioServerTransport as Rs}from"@modelcontextprotocol/sdk/server/stdio.js";import As from"fs/promises";import{createRequire as Ns}from"module";import Qt from"fs/promises";import H from"path";import ot from"fs/promises";import Zt from"path";var re={javascript:["node_modules/",".next/","dist/","build/",".nuxt/",".output/",".vercel/",".netlify/","out/","coverage/",".nyc_output/","npm-debug.log*","yarn-debug.log*","yarn-error.log*",".pnpm-store/",".turbo/","package-lock.json","pnpm-lock.yaml","yarn.lock","bun.lockb","shrinkwrap.yaml"],python:["__pycache__/","*.pyc","*.pyd",".Python","develop-eggs/","downloads/","eggs/",".eggs/","lib/","lib64/","parts/","sdist/","var/","*.egg-info/",".installed.cfg","*.egg",".venv/","venv/","env/","ENV/",".pytest_cache/","htmlcov/",".tox/",".coverage",".hypothesis/",".mypy_cache/",".ruff_cache/"],java:["target/",".gradle/",".idea/","*.iml","gen/","classes/",".classpath",".project",".settings/",".m2/","*.class","*.jar","*.war","*.ear"],android:[".gradle/",".idea/","*.iml","local.properties","captures/",".externalNativeBuild/",".cxx/","*.apk","*.aar","*.ap_","*.dex","google-services.json","gradle-app.setting",".navigation/"],ios:["Pods/","DerivedData/","xcuserdata/","*.xcarchive",".build/","Packages/",".swiftpm/","Carthage/Build/","fastlane/report.xml","fastlane/Preview.html","fastlane/screenshots/","fastlane/test_output/","*.moved-aside","*.xcuserstate","*.hmap","*.ipa"],go:["vendor/","bin/","pkg/","*.exe","*.test","*.prof"],php:["vendor/","composer.phar","composer.lock",".phpunit.result.cache"],rust:["target/","Cargo.lock","*.rs.bk"],ruby:["vendor/bundle/",".bundle/","Gemfile.lock",".byebug_history"],dotnet:["bin/","obj/","packages/","*.user","*.suo",".vs/","node_modules/"],common:[".git/",".svn/",".hg/",".bzr/",".DS_Store","Thumbs.db","desktop.ini","$RECYCLE.BIN/","*.bak","*.backup","*~","*.swp","*.swo","*.swn","#*#",".#*",".~lock*","package-lock.json","pnpm-lock.yaml","yarn.lock","composer.lock","Gemfile.lock","Cargo.lock","poetry.lock","Pipfile.lock","go.sum","bun.lockb","*.log","logs/","*.log.*",".vscode/",".idea/",".sublime-project",".sublime-workspace","nbproject/",".settings/",".metadata/",".classpath",".project",".c9/","*.launch","*.tmproj","*.tmproject","tmtags",".*.sw?","Session.vim",".env",".env.local",".env.*.local",".env.production",".env.development",".env.test","secrets.json","secrets.yaml","secrets.yml","*.key","*.pem","*.crt","*.cer","*.p12","*.pfx","tmp/","temp/","*.tmp","*.temp",".cache/",".sass-cache/","connect.lock","*.pid","*.seed","*.pid.lock","coverage/",".nyc_output/","test-results/","*.cover","*.coverage","htmlcov/","docs/_build/","site/","*.orig","core","*.core"]},V={"package.json":"javascript","package-lock.json":"javascript","yarn.lock":"javascript","pnpm-lock.yaml":"javascript","requirements.txt":"python",Pipfile:"python","pyproject.toml":"python","setup.py":"python","build.gradle":"android","build.gradle.kts":"android","settings.gradle":"android","pom.xml":"java",Podfile:"ios","Package.swift":"ios","go.mod":"go","composer.json":"php","Cargo.toml":"rust",Gemfile:"ruby","*.csproj":"dotnet","*.sln":"dotnet"};var C={DEBUG:0,INFO:1,WARN:2,ERROR:3,SILENT:4},Pe=C.INFO,Fe=new Map,Vt=Date.now();function O(a){if(a<1e3)return`${a}ms`;if(a<6e4)return`${(a/1e3).toFixed(1)}s`;let e=Math.floor(a/6e4),t=(a%6e4/1e3).toFixed(0);return`${e}m ${t}s`}function E(a,e,t,s=null){if(a<Pe)return;let n=`[${e}] ${t}`;s!=null&&(typeof s=="object"?n+=` ${JSON.stringify(s)}`:n+=` ${s}`),console.error(n)}function D(a){return{debug:(e,t)=>E(C.DEBUG,a,e,t),info:(e,t)=>E(C.INFO,a,e,t),warn:(e,t)=>E(C.WARN,a,e,t),error:(e,t)=>E(C.ERROR,a,e,t),startTimer:e=>{let t=`${a}:${e}:${Date.now()}`;return Fe.set(t,{label:e,start:Date.now()}),t},endTimer:(e,t)=>{let s=Fe.get(e);if(!s)return 0;let n=Date.now()-s.start;return Fe.delete(e),E(C.INFO,a,`${t||s.label} (${O(n)})`),n},timed:async(e,t)=>{let s=Date.now();try{let n=await t(),i=Date.now()-s;return E(C.INFO,a,`${e} (${O(i)})`),n}catch(n){let i=Date.now()-s;throw E(C.ERROR,a,`${e} failed (${O(i)}): ${n.message}`),n}},withTime:(e,t)=>{E(C.INFO,a,`${e} (${O(t)})`)}}}var oe=class{constructor(e,t={}){this.tag=e,this.debounceMs=t.debounceMs||500,this.barWidth=t.barWidth||20,this.startTime=Date.now(),this.lastUpdate=0,this.pendingUpdate=null,this.isComplete=!1,this.isStarted=!1,this.currentFile="",this.filesProcessed=0,this.totalFiles=0,this.chunksProcessed=0,this.totalChunks=0}start(e){this.update(e),this.isStarted=!0,this.render()}update(e){if(e.currentFile!==void 0&&(this.currentFile=e.currentFile),e.filesProcessed!==void 0&&(this.filesProcessed=e.filesProcessed),e.totalFiles!==void 0&&(this.totalFiles=e.totalFiles),e.chunksProcessed!==void 0&&(this.chunksProcessed=e.chunksProcessed),e.totalChunks!==void 0&&(this.totalChunks=e.totalChunks),!this.isStarted)return;if(Date.now()-this.lastUpdate<this.debounceMs){this.pendingUpdate||(this.pendingUpdate=setTimeout(()=>{this.pendingUpdate=null,this.render()},this.debounceMs));return}this.render()}tick(e,t=0){this.filesProcessed++,this.chunksProcessed+=t,e&&(this.currentFile=e),this.update({})}render(){if(this.isComplete)return;this.lastUpdate=Date.now();let e=Date.now()-this.startTime,t=this.totalFiles>0?Math.round(this.filesProcessed/this.totalFiles*100):0,s=Math.round(t/100*this.barWidth),n=this.barWidth-s,i="#".repeat(s)+"-".repeat(n),o=e>0?(this.chunksProcessed/(e/1e3)).toFixed(1):0,r=(e/1e3).toFixed(1),l;t>=100?l=`${r}s`:l=this.currentFile.length>25?"..."+this.currentFile.slice(-22):this.currentFile;let h=`[${this.tag}] [${i}] ${t}% | Files: ${this.filesProcessed}/${this.totalFiles} | Chunks: ${this.chunksProcessed}/${this.totalChunks} | ${o} c/s | ${l}`;process.stderr.write(`\r\x1B[K${h}`)}complete(e){this.pendingUpdate&&(clearTimeout(this.pendingUpdate),this.pendingUpdate=null),this.isComplete=!0;let t=Date.now()-this.startTime;process.stderr.write(`
-`);let s=e||`Complete: ${this.chunksProcessed} chunks from ${this.filesProcessed} files`;E(C.INFO,this.tag,`${s} (${O(t)})`)}cancel(e){this.pendingUpdate&&(clearTimeout(this.pendingUpdate),this.pendingUpdate=null),this.isComplete=!0,process.stderr.write("\r\x1B[K"),E(C.ERROR,this.tag,e||"Cancelled")}};function nt(a){typeof a=="string"?Pe=C[a.toUpperCase()]??C.INFO:Pe=a}function it(a){a?.logLevel?nt(a.logLevel):a?.verbose&&nt(C.DEBUG)}function rt(){return O(Date.now()-Vt)}var T=D("Server"),b=D("Config"),f=D("Indexer"),Re=D("Search"),m=D("Cache"),B=D("Embedding"),S=D("GPU"),Ae=D("Detector");var at=new Map;for(let a of Object.keys(V))a.includes("*")&&at.set(a,new RegExp("^"+a.replace("*",".*")+"$"));var ae=class{constructor(e){this.searchDirectory=e,this.detectedTypes=new Set}async detectProjectTypes(){let e=Object.keys(V);for(let t of e)t.includes("*")?await this.detectWithWildcard(t):await this.detectExactFile(t);return Array.from(this.detectedTypes)}async detectExactFile(e){let t=Zt.join(this.searchDirectory,e);try{await ot.access(t);let s=V[e];this.detectedTypes.add(s),Ae.debug(`Detected ${s} (${e})`)}catch{}}async detectWithWildcard(e){try{let t=await ot.readdir(this.searchDirectory),s=at.get(e);for(let n of t)if(s.test(n)){let i=V[e];this.detectedTypes.add(i),Ae.debug(`Detected ${i} (${n})`);break}}catch{}}getSmartIgnorePatterns(){let e=[...re.common];for(let t of this.detectedTypes)re[t]&&e.push(...re[t]);return[...new Set(e)]}getSummary(){return{detectedTypes:Array.from(this.detectedTypes),patternCount:this.getSmartIgnorePatterns().length}}};var ct={searchDirectory:".",fileExtensions:["js","ts","jsx","tsx","mjs","cjs","css","scss","sass","less","styl","html","htm","xml","svg","py","pyw","pyx","java","kt","kts","scala","c","cpp","cc","cxx","h","hpp","hxx","cs","csx","go","rs","rb","rake","php","phtml","swift","sh","bash","zsh","fish","json","yaml","yml","toml","ini","env","md","mdx","txt","rst","sql","r","R","lua","vim","pl","pm"],excludePatterns:["node_modules/","dist/","build/",".git/","coverage/",".next/","target/","vendor/",".workspace-semantic-index-cache/"],fileProcessingBatchSize:100,maxFileSize:1048576,maxResults:5,enableCache:!0,cacheDirectory:"./.workspace-semantic-index-cache",watchFiles:!1,verbose:!1,workerThreads:1,numThreads:0,embeddingModel:"Xenova/all-MiniLM-L6-v2",semanticWeight:.7,exactMatchBoost:1.5,smartIndexing:!0,device:"auto",dtype:"fp32",embeddingBatchSize:32,embeddingDimension:null},y={...ct};async function lt(a=null){try{let e,t;a?(e=H.resolve(a),t=H.join(e,"config.json"),b.info(`Workspace mode: ${e}`)):(e=process.cwd(),t=H.join(e,"config.json"));let s={};try{let n=await Qt.readFile(t,"utf-8");s=JSON.parse(n)}catch(n){a?b.info("No config.json in workspace, using defaults"):b.info(`No config.json found: ${n.message}`)}if(y={...ct,...s},a?(y.searchDirectory=e,y.cacheDirectory=H.join(e,".workspace-semantic-index-cache")):(y.searchDirectory=H.resolve(e,y.searchDirectory),y.cacheDirectory=H.resolve(e,y.cacheDirectory)),y.smartIndexing!==!1){let n=new ae(y.searchDirectory),i=await n.detectProjectTypes();if(i.length>0){let o=n.getSmartIgnorePatterns(),r=s.excludePatterns||[];y.excludePatterns=[...o,...r],b.info(`Smart indexing: ${i.join(", ")}`),b.info(`Applied ${o.length} smart ignore patterns`)}else b.info("No project markers detected, using default patterns")}b.info("Loaded configuration from config.json")}catch(e){b.warn("Using default configuration (config.json not found or invalid)"),b.info(`Error: ${e.message}`)}if(process.env.SMART_CODING_VERBOSE!==void 0){let e=process.env.SMART_CODING_VERBOSE;(e==="true"||e==="false")&&(y.verbose=e==="true")}if(process.env.SMART_CODING_BATCH_SIZE!==void 0){let e=parseInt(process.env.SMART_CODING_BATCH_SIZE,10);!isNaN(e)&&e>0&&e<=1e3?y.batchSize=e:b.info(`Invalid SMART_CODING_BATCH_SIZE: ${process.env.SMART_CODING_BATCH_SIZE}, using default`)}if(process.env.SMART_CODING_MAX_FILE_SIZE!==void 0){let e=parseInt(process.env.SMART_CODING_MAX_FILE_SIZE,10);!isNaN(e)&&e>0?y.maxFileSize=e:b.info(`Invalid SMART_CODING_MAX_FILE_SIZE: ${process.env.SMART_CODING_MAX_FILE_SIZE}, using default`)}if(process.env.SMART_CODING_MAX_RESULTS!==void 0){let e=parseInt(process.env.SMART_CODING_MAX_RESULTS,10);!isNaN(e)&&e>0&&e<=100?y.maxResults=e:b.info(`Invalid SMART_CODING_MAX_RESULTS: ${process.env.SMART_CODING_MAX_RESULTS}, using default`)}if(process.env.SMART_CODING_SMART_INDEXING!==void 0){let e=process.env.SMART_CODING_SMART_INDEXING;(e==="true"||e==="false")&&(y.smartIndexing=e==="true")}if(process.env.SMART_CODING_WATCH_FILES!==void 0){let e=process.env.SMART_CODING_WATCH_FILES;(e==="true"||e==="false")&&(y.watchFiles=e==="true")}if(process.env.SMART_CODING_SEMANTIC_WEIGHT!==void 0){let e=parseFloat(process.env.SMART_CODING_SEMANTIC_WEIGHT);!isNaN(e)&&e>=0&&e<=1?y.semanticWeight=e:b.info(`Invalid SMART_CODING_SEMANTIC_WEIGHT: ${process.env.SMART_CODING_SEMANTIC_WEIGHT}, using default (must be 0-1)`)}if(process.env.SMART_CODING_EXACT_MATCH_BOOST!==void 0){let e=parseFloat(process.env.SMART_CODING_EXACT_MATCH_BOOST);!isNaN(e)&&e>=0?y.exactMatchBoost=e:b.info(`Invalid SMART_CODING_EXACT_MATCH_BOOST: ${process.env.SMART_CODING_EXACT_MATCH_BOOST}, using default`)}if(process.env.SMART_CODING_EMBEDDING_MODEL!==void 0){let e=process.env.SMART_CODING_EMBEDDING_MODEL.trim();e.length>0&&(y.embeddingModel=e,b.info(`Using custom embedding model: ${e}`))}if(process.env.SMART_CODING_WORKER_THREADS!==void 0){let e=process.env.SMART_CODING_WORKER_THREADS.trim().toLowerCase();if(e==="auto")y.workerThreads="auto";else{let t=parseInt(e,10);!isNaN(t)&&t>=1&&t<=32?y.workerThreads=t:b.info(`Invalid SMART_CODING_WORKER_THREADS: ${e}, using default (must be 'auto' or 1-32)`)}}return Object.freeze(y)}async function Kt(){try{return process.platform!=="win32"?!1:(await import("@huggingface/transformers"),!0)}catch{return!1}}async function Yt(){return await Kt()?(S.info("DirectML detected - using Windows GPU acceleration"),"dml"):(S.info("Using CPU"),"cpu")}function Jt(a){let e=["auto","dml","cpu"],t=String(a).toLowerCase().trim();return t==="webgpu"||t==="cuda"?(S.warn(`"${t}" not supported in Node.js, using "dml" for Windows GPU`),"dml"):e.includes(t)?t:(S.warn(`Invalid device "${a}", falling back to "auto"`),"auto")}async function ht(a){let e=Jt(a);return e==="auto"?await Yt():e}function ut(a){return a==="cpu"}import ts from"os";var rn=D("VectorMath"),dt=null;var es=!1;function ft(a){return a instanceof Float32Array?a:new Float32Array(a)}function pt(a,e){if(es&&dt){let l=ft(a),h=ft(e);return 1-dt.cosine(l,h)}let t=a.length,s=0,n=0,i=0,o=t-t%4,r=0;for(;r<o;r+=4){let l=a[r],h=a[r+1],c=a[r+2],u=a[r+3],p=e[r],x=e[r+1],g=e[r+2],k=e[r+3];s+=l*p+h*x+c*g+u*k,n+=l*l+h*h+c*c+u*u,i+=p*p+x*x+g*g+k*k}for(;r<t;r++)s+=a[r]*e[r],n+=a[r]*a[r],i+=e[r]*e[r];return s/(Math.sqrt(n)*Math.sqrt(i))}function G(a){let e=0,t=a.length,s=t-t%4,n=0;for(;n<s;n+=4){let i=a[n],o=a[n+1],r=a[n+2],l=a[n+3];e+=i*i+o*o+r*r+l*l}for(;n<t;n++)e+=a[n]*a[n];return Math.sqrt(e)}function mt(a,e,t,s){let n=a.length,i=0,o=n-n%4,r=0;for(;r<o;r+=4)i+=a[r]*e[r]+a[r+1]*e[r+1]+a[r+2]*e[r+2]+a[r+3]*e[r+3];for(;r<n;r++)i+=a[r]*e[r];return i/(t*s)}var N=class a{constructor(e){if(new.target===a)throw new Error("EmbeddingProcessor is abstract and cannot be instantiated directly");this.config=null,this.embedder=null,this.initialized=!1,this.config=e}async initialize(){let{pipeline:e,env:t}=await import("@huggingface/transformers");t.logLevel="error",this.configureEnvironment(t);let s=await this.getPipelineOptions();this.embedder=await e("feature-extraction",this.config.embeddingModel,s),this.initialized=!0,B.info(`[${this.getProcessorName()}] Initialized: ${this.getDescription()}`)}async embedSingle(e){if(!this.initialized)throw new Error("Processor not initialized");let t=await this.embedder(e,{pooling:"mean",normalize:!0}),s=new Float32Array(t.data);this.config.embeddingDimension&&(s=this.truncateEmbedding(s,this.config.embeddingDimension));let n=this.computeNorm(s);return{vector:s,norm:n}}async warmup(){if(!this.initialized)throw new Error("Processor not initialized");await this.performWarmup()}async dispose(){if(this.embedder?.dispose)try{await this.embedder.dispose()}catch{}this.embedder=null,this.initialized=!1,B.info(`[${this.getProcessorName()}] Disposed`)}buildSuccessResult(e,t,s){return{file:e.file,startLine:e.startLine,endLine:e.endLine,content:e.text,vector:t,norm:s,success:!0}}buildErrorResult(e,t){return{file:e.file,startLine:e.startLine,endLine:e.endLine,error:t.message,success:!1}}computeNorm(e){return G(e)}truncateEmbedding(e,t){if(!t||t>=e.length)return e;let s=e.slice(0,t),n=0;for(let i=0;i<s.length;i++)n+=s[i]*s[i];if(n=Math.sqrt(n),n>0)for(let i=0;i<s.length;i++)s[i]/=n;return s}async embedBatch(e){throw new Error("Method embedBatch() must be implemented")}async processChunks(e){throw new Error("Method processChunks() must be implemented")}supportsBatching(){return!1}getDescription(){return"Unknown processor"}getProcessorName(){return"Processor"}getEmbedder(){return this.embedder}configureEnvironment(e){}getPipelineOptions(){return{}}async performWarmup(){await this.embedSingle("warmup")}};var Z=class extends N{constructor(e){super(e),this.resolvedThreads=null,this.resolvedThreads=0}configureEnvironment(e){let t=this.config.numThreads||0;this.resolvedThreads=t===0?ts.cpus().length:t,e.backends?.onnx?.wasm&&(e.backends.onnx.wasm.numThreads=this.resolvedThreads)}getPipelineOptions(){return{}}async performWarmup(){await this.embedSingle("warmup")}async embedBatch(e){let t=[];for(let s of e)t.push(await this.embedSingle(s));return t}async processChunks(e){let t=[];for(let s of e)try{let{vector:n,norm:i}=await this.embedSingle(s.text);t.push(this.buildSuccessResult(s,n,i))}catch(n){t.push(this.buildErrorResult(s,n))}return t}supportsBatching(){return!1}getProcessorName(){return"CPU Processor"}getDescription(){return`ONNX WASM (${this.resolvedThreads} threads)`}};var ce=class{constructor(e=2){this.concurrency=Math.max(1,e),this.queue=[],this.running=0,this.results=new Map,this.highestIndex=-1,this.allEnqueued=!1}enqueue(e,t){return this.highestIndex=Math.max(this.highestIndex,t),new Promise((s,n)=>{this.queue.push({operation:e,index:t,resolve:s,reject:n}),this._tryRunNext()})}_tryRunNext(){for(;this.running<this.concurrency&&this.queue.length>0;){let e=this.queue.shift();if(!e)break;this.running++,S.debug(`Starting batch ${e.index+1} (${this.running} in-flight)`),this._executeOperation(e)}}async _executeOperation(e){let{operation:t,index:s,resolve:n,reject:i}=e;try{let o=await t();this.results.set(s,{result:o}),S.debug(`Completed batch ${s+1}`),n(o)}catch(o){this.results.set(s,{error:o}),S.debug(`Batch ${s+1} failed: ${o.message}`),n(void 0)}finally{this.running--,this._tryRunNext()}}async flush(){for(this.allEnqueued=!0;this.running>0||this.queue.length>0;)await new Promise(s=>setTimeout(s,1));let e=[],t=new Map;for(let s=0;s<=this.highestIndex;s++){let n=this.results.get(s);n?n.error?(t.set(s,n.error),e.push(null)):e.push(n.result):(t.set(s,new Error(`Missing result for batch ${s}`)),e.push(null))}return{results:e,errors:t}}async processAll(e){let t=e.map((s,n)=>this.enqueue(s,n));return this.flush()}};import ss from"path";import ns from"fs/promises";var Q=class extends N{constructor(e){super(e),this.device=null,this.deviceId=null,this.dtype=null,this.batchSize=null,this.batchConcurrency=null,this.device=e.device||"dml",this.deviceId=e.gpuId??0,this.dtype=e.dtype||(this.device==="dml"?"fp16":"fp32"),this.batchSize=e.embeddingBatchSize||32,this.batchConcurrency=e.batchConcurrency||3,this._cacheDirectoryPromise=null}async _ensureCacheDirectory(){return this.config.cacheDirectory?(this._cacheDirectoryPromise||(this._cacheDirectoryPromise=(async()=>{try{return await ns.mkdir(this.config.cacheDirectory,{recursive:!0}),ss.join(this.config.cacheDirectory,`model_optimized_${this.device}_${this.dtype}.onnx`)}catch{return null}})()),this._cacheDirectoryPromise):null}configureEnvironment(e){process.env.ORT_LOGGING_LEVEL="ERROR"}async getPipelineOptions(){let e={graphOptimizationLevel:"all",executionMode:"sequential",enableMemPattern:!1},t=await this._ensureCacheDirectory();return t&&(e.optimizedModelFilePath=t),{device:this.device,device_id:this.deviceId,dtype:this.dtype,session_options:e}}async performWarmup(){let e=["function example() { return 1; }",`export class Example extends Base {
-  constructor(config) {
-    super(config);
-    this.value = 0;
+import {
+  GRAMMAR_MANIFEST,
+  getChunkTypesForExtension,
+  getGrammarFileForExtension,
+  getGrammarForExtension,
+  getLanguageFamilyForExtension,
+  isExtensionSupported,
+  normalizeExtension
+} from "./chunk-RGK4M6JN.js";
+
+// src/index.js
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import fs12 from "fs/promises";
+import { createRequire as createRequire2 } from "module";
+
+// src/core/config.js
+import fs2 from "fs/promises";
+import path2 from "path";
+
+// src/project/detector.js
+import fs from "fs/promises";
+import path from "path";
+
+// src/project/ignore-patterns.js
+var IGNORE_PATTERNS = {
+  // JavaScript/Node.js
+  javascript: [
+    "node_modules/",
+    ".next/",
+    "dist/",
+    "build/",
+    ".nuxt/",
+    ".output/",
+    ".vercel/",
+    ".netlify/",
+    "out/",
+    "coverage/",
+    ".nyc_output/",
+    "npm-debug.log*",
+    "yarn-debug.log*",
+    "yarn-error.log*",
+    ".pnpm-store/",
+    ".turbo/",
+    // Lock files (large, not code)
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "bun.lockb",
+    "shrinkwrap.yaml"
+  ],
+  // Python
+  python: [
+    "__pycache__/",
+    "*.pyc",
+    "*.pyd",
+    ".Python",
+    "develop-eggs/",
+    "downloads/",
+    "eggs/",
+    ".eggs/",
+    "lib/",
+    "lib64/",
+    "parts/",
+    "sdist/",
+    "var/",
+    "*.egg-info/",
+    ".installed.cfg",
+    "*.egg",
+    ".venv/",
+    "venv/",
+    "env/",
+    "ENV/",
+    ".pytest_cache/",
+    "htmlcov/",
+    ".tox/",
+    ".coverage",
+    ".hypothesis/",
+    ".mypy_cache/",
+    ".ruff_cache/"
+  ],
+  // Java/Maven
+  java: [
+    "target/",
+    ".gradle/",
+    ".idea/",
+    "*.iml",
+    "gen/",
+    "classes/",
+    ".classpath",
+    ".project",
+    ".settings/",
+    ".m2/",
+    "*.class",
+    "*.jar",
+    "*.war",
+    "*.ear"
+  ],
+  // Android
+  android: [
+    ".gradle/",
+    ".idea/",
+    "*.iml",
+    "local.properties",
+    "captures/",
+    ".externalNativeBuild/",
+    ".cxx/",
+    "*.apk",
+    "*.aar",
+    "*.ap_",
+    "*.dex",
+    "google-services.json",
+    "gradle-app.setting",
+    ".navigation/"
+  ],
+  // iOS/Swift
+  ios: [
+    "Pods/",
+    "DerivedData/",
+    "xcuserdata/",
+    "*.xcarchive",
+    ".build/",
+    "Packages/",
+    ".swiftpm/",
+    "Carthage/Build/",
+    "fastlane/report.xml",
+    "fastlane/Preview.html",
+    "fastlane/screenshots/",
+    "fastlane/test_output/",
+    "*.moved-aside",
+    "*.xcuserstate",
+    "*.hmap",
+    "*.ipa"
+  ],
+  // Go
+  go: [
+    "vendor/",
+    "bin/",
+    "pkg/",
+    "*.exe",
+    "*.test",
+    "*.prof"
+  ],
+  // PHP
+  php: [
+    "vendor/",
+    "composer.phar",
+    "composer.lock",
+    ".phpunit.result.cache"
+  ],
+  // Rust
+  rust: [
+    "target/",
+    "Cargo.lock",
+    "*.rs.bk"
+  ],
+  // Ruby
+  ruby: [
+    "vendor/bundle/",
+    ".bundle/",
+    "Gemfile.lock",
+    ".byebug_history"
+  ],
+  // .NET/C#
+  dotnet: [
+    "bin/",
+    "obj/",
+    "packages/",
+    "*.user",
+    "*.suo",
+    ".vs/",
+    "node_modules/"
+  ],
+  // Common (IDE, OS, Build tools)
+  common: [
+    // Version control
+    ".git/",
+    ".svn/",
+    ".hg/",
+    ".bzr/",
+    // OS files
+    ".DS_Store",
+    "Thumbs.db",
+    "desktop.ini",
+    "$RECYCLE.BIN/",
+    // Backup files
+    "*.bak",
+    "*.backup",
+    "*~",
+    "*.swp",
+    "*.swo",
+    "*.swn",
+    "#*#",
+    ".#*",
+    // Lock files (editor/runtime)
+    ".~lock*",
+    // Package manager lock files (large, not code)
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "composer.lock",
+    "Gemfile.lock",
+    "Cargo.lock",
+    "poetry.lock",
+    "Pipfile.lock",
+    "go.sum",
+    "bun.lockb",
+    // Logs
+    "*.log",
+    "logs/",
+    "*.log.*",
+    // IDEs and Editors
+    ".vscode/",
+    ".idea/",
+    ".sublime-project",
+    ".sublime-workspace",
+    "nbproject/",
+    ".settings/",
+    ".metadata/",
+    ".classpath",
+    ".project",
+    ".c9/",
+    "*.launch",
+    "*.tmproj",
+    "*.tmproject",
+    "tmtags",
+    // Vim
+    ".*.sw?",
+    "Session.vim",
+    // Environment files (secrets)
+    ".env",
+    ".env.local",
+    ".env.*.local",
+    ".env.production",
+    ".env.development",
+    ".env.test",
+    "secrets.json",
+    "secrets.yaml",
+    "secrets.yml",
+    "*.key",
+    "*.pem",
+    "*.crt",
+    "*.cer",
+    "*.p12",
+    "*.pfx",
+    // Temporary files
+    "tmp/",
+    "temp/",
+    "*.tmp",
+    "*.temp",
+    ".cache/",
+    // Session & runtime
+    ".sass-cache/",
+    "connect.lock",
+    "*.pid",
+    "*.seed",
+    "*.pid.lock",
+    // Coverage & test output
+    "coverage/",
+    ".nyc_output/",
+    "test-results/",
+    "*.cover",
+    "*.coverage",
+    "htmlcov/",
+    // Documentation builds
+    "docs/_build/",
+    "site/",
+    // Misc
+    "*.orig",
+    "core",
+    "*.core"
+  ]
+};
+var FILE_TYPE_MAP = {
+  // JavaScript/Node
+  "package.json": "javascript",
+  "package-lock.json": "javascript",
+  "yarn.lock": "javascript",
+  "pnpm-lock.yaml": "javascript",
+  // Python
+  "requirements.txt": "python",
+  "Pipfile": "python",
+  "pyproject.toml": "python",
+  "setup.py": "python",
+  // Android
+  "build.gradle": "android",
+  "build.gradle.kts": "android",
+  "settings.gradle": "android",
+  // Java
+  "pom.xml": "java",
+  // iOS
+  "Podfile": "ios",
+  "Package.swift": "ios",
+  // Go
+  "go.mod": "go",
+  // PHP
+  "composer.json": "php",
+  // Rust
+  "Cargo.toml": "rust",
+  // Ruby
+  "Gemfile": "ruby",
+  // .NET
+  "*.csproj": "dotnet",
+  "*.sln": "dotnet"
+};
+
+// src/core/log-manager.js
+var LogLevel = {
+  DEBUG: 0,
+  INFO: 1,
+  SUCCESS: 1,
+  // Same priority as INFO but distinct visual
+  WARN: 2,
+  ERROR: 3,
+  SILENT: 4
+};
+var LOG_LEVEL_NAMES = {
+  [LogLevel.DEBUG]: "DEBUG",
+  [LogLevel.INFO]: "INFO ",
+  [LogLevel.SUCCESS]: "OK   ",
+  [LogLevel.WARN]: "WARN ",
+  [LogLevel.ERROR]: "ERROR"
+};
+var INDICATORS = {
+  tty: {
+    [LogLevel.DEBUG]: "\u{1F50D}",
+    [LogLevel.INFO]: "\u2139\uFE0F ",
+    [LogLevel.SUCCESS]: "\u2705",
+    [LogLevel.WARN]: "\u26A0\uFE0F ",
+    [LogLevel.ERROR]: "\u274C"
+  },
+  ascii: {
+    [LogLevel.DEBUG]: "[?]",
+    [LogLevel.INFO]: "[i]",
+    [LogLevel.SUCCESS]: "[+]",
+    [LogLevel.WARN]: "[!]",
+    [LogLevel.ERROR]: "[X]"
   }
-}`,`const handler = async (req, res) => {
-  const data = await fetch(req.url);
-  const json = await data.json();
-  res.status(200).json(json);
-};`];for(let t of[1,4,16,32]){let s=[];for(let n=0;n<t;n++)s.push(e[n%e.length]);for(let n=0;n<3;n++)await this.embedBatch(s)}await this.calibrateBatchSize()}async calibrateBatchSize(){if(this.config.embeddingBatchSize){this.config.verbose&&S.info(`[GPU] Using configured batch size: ${this.batchSize}`);return}let e=[16,32,64,96,128],t=3,s=32,n=0,i=`function example() {
-  const data = {};
-  return data;
-}`.repeat(10);for(let o of e){let r=Array(o).fill(i),l=0;try{for(let u=0;u<t;u++){let p=performance.now();await this.embedBatch(r),l+=performance.now()-p}let h=l/t,c=o/h;c>n&&(n=c,s=o),this.config.verbose&&S.info(`[GPU] Calibration: batch=${o}, avg=${h.toFixed(1)}ms, throughput=${c.toFixed(3)}/ms`)}catch(h){this.config.verbose&&S.warn(`[GPU] Batch ${o} failed: ${h.message}`);break}}this.batchSize=s,S.info(`[GPU] Calibrated optimal batch size: ${s}`)}async embedBatch(e){if(!this.initialized)throw new Error("Processor not initialized");if(e.length===0)return[];if(e.length===1)return[await this.embedSingle(e[0])];let t=await this.embedder(e,{pooling:"mean",normalize:!0}),s=t.dims[1],n=this.config.embeddingDimension,i=[];for(let o=0;o<e.length;o++){let r=o*s,l=new Float32Array(t.data.slice(r,r+s));n&&n<s&&(l=this.truncateEmbedding(l,n));let h=this.computeNorm(l);i.push({vector:l,norm:h})}return i}async processChunks(e){let t=new ce(this.batchConcurrency),s=Math.ceil(e.length/this.batchSize);S.debug(`Processing ${e.length} chunks in ${s} batches (concurrency: ${this.batchConcurrency})`);for(let r=0;r<e.length;r+=this.batchSize){let l=e.slice(r,r+this.batchSize),h=Math.floor(r/this.batchSize);t.enqueue(async()=>this._processSingleBatch(l,h+1,s),h)}let{results:n,errors:i}=await t.flush();i.size>0&&S.warn(`${i.size} batch(es) had errors during processing`);let o=[];for(let r of n)r&&o.push(...r);return o}async _processSingleBatchCore(e,t){let s=await this.embedBatch(t),n=[];for(let i=0;i<e.length;i++)n.push(this.buildSuccessResult(e[i],s[i].vector,s[i].norm));return n}async _processSingleBatchFallback(e,t,s,n){S.warn(`Batch ${t}/${s} failed: ${n.message}, retrying individually`);let i=[];for(let o of e)try{let{vector:r,norm:l}=await this.embedSingle(o.text);i.push(this.buildSuccessResult(o,r,l))}catch(r){i.push(this.buildErrorResult(o,r))}return i}async _processSingleBatch(e,t,s){let n=e.map(i=>i.text);try{return await this._processSingleBatchCore(e,n)}catch(i){return await this._processSingleBatchFallback(e,t,s,i)}}supportsBatching(){return!0}getProcessorName(){return"GPU Processor"}getDescription(){return`${this.device.toUpperCase()} (id: ${this.deviceId}, dtype: ${this.dtype}, batch: ${this.batchSize}, concurrency: ${this.batchConcurrency})`}};async function gt(a){let e=await ht(a.device||"auto"),t={...a,device:e};B.info(`Creating ${e==="cpu"?"CPU":"GPU"} processor...`);let s;e==="cpu"?s=new Z(t):s=new Q(t),await s.initialize();let n=Date.now();return await s.warmup(),B.withTime("Warmup complete",Date.now()-n),s}import wt from"fs/promises";import hs from"path";import K from"fs/promises";import{encode as is,decode as rs}from"@msgpack/msgpack";import{crc32 as Ne}from"zlib";var z={ADD_EMBEDDING:1,DELETE_FILE:2,CHECKPOINT:16},os=10*1024*1024,as=1e3,le=class{constructor(e,t){this.walPath=e,this.cacheDirectory=t,this.walEntryCount=0,this.walSizeBytes=0,this.pendingWalWrites=[],this.flushPromise=Promise.resolve(),this.isFlushing=!1,this.compactionPromise=null,this.onCompactionNeeded=null}needsCompaction(){return this.walSizeBytes>=os||this.walEntryCount>=as}append(e,t,s){if(this.walPath)try{let n=Buffer.from(t,"utf-8"),i=n.length,o=s?Buffer.from(is(s)):Buffer.alloc(0),r=o.length,l=5+i+4+r+4,h=Buffer.alloc(l),c=0;h.writeUInt8(e,c),c+=1,h.writeUInt32LE(i,c),c+=4,n.copy(h,c),c+=i,h.writeUInt32LE(r,c),c+=4,r>0&&(o.copy(h,c),c+=r);let u=Ne(h.subarray(0,c));h.writeUInt32LE(u,c),this.pendingWalWrites.push(h),this.walEntryCount++,this.walSizeBytes+=l,this.flushPromise=this.flushPromise.then(()=>this.flush()),!this.compactionPromise&&this.needsCompaction()&&this.onCompactionNeeded&&(this.compactionPromise=this.onCompactionNeeded().catch(p=>m.warn("WAL compaction failed:",p.message)).finally(()=>{this.compactionPromise=null}))}catch(n){m.warn("Failed to append WAL entry:",n.message)}}async flush(){if(this.pendingWalWrites.length===0||!this.walPath||this.isFlushing)return;this.isFlushing=!0;let e=this.pendingWalWrites;this.pendingWalWrites=[];try{await K.mkdir(this.cacheDirectory,{recursive:!0});let t=Buffer.concat(e);await K.appendFile(this.walPath,t)}catch(t){t.code!=="ENOENT"&&(m.warn("Failed to flush WAL:",t.message),this.pendingWalWrites=e.concat(this.pendingWalWrites))}finally{this.isFlushing=!1}}async clear(){if(this.walPath)try{await this.flush();let e=Buffer.alloc(13),t=0;e.writeUInt8(z.CHECKPOINT,t),t+=1,e.writeUInt32LE(0,t),t+=4,e.writeUInt32LE(0,t),t+=4;let s=Ne(e.subarray(0,t));e.writeUInt32LE(s,t),await K.writeFile(this.walPath,e),this.walEntryCount=0,this.walSizeBytes=0,m.info("WAL cleared after snapshot")}catch(e){m.warn("Failed to clear WAL:",e.message)}}async replay(e){if(!this.walPath)return 0;try{let t=await K.readFile(this.walPath).catch(()=>null);if(!t||t.length===0)return 0;let s=0,n=0,i=0;for(;s<t.length;){let o=s;if(s+13>t.length){m.warn(`WAL truncated at offset ${s}, truncating to last valid entry`);break}let r=t.readUInt8(s);s+=1;let l=t.readUInt32LE(s);if(s+=4,s+l+4+4>t.length){m.warn(`WAL entry corrupted at offset ${o}, truncating`);break}let h=t.subarray(s,s+l).toString("utf-8");s+=l;let c=t.readUInt32LE(s);if(s+=4,s+c+4>t.length){m.warn(`WAL entry corrupted at offset ${o}, truncating`);break}let u=t.subarray(s,s+c);s+=c;let p=t.readUInt32LE(s);s+=4;let x=Ne(t.subarray(o,s-4));if(p!==x){m.warn(`WAL CRC mismatch at offset ${o}, truncating`);break}if(r===z.ADD_EMBEDDING&&c>0){let g=rs(u);g.vector&&!(g.vector instanceof Float32Array)&&(g.vector=new Float32Array(g.vector)),g.norm===void 0&&g.vector&&(g.norm=G(g.vector)),e.addDirect(g),n++}else r===z.DELETE_FILE?(e.removeFileDirect(h),n++):r===z.CHECKPOINT&&(i=s);i=s}return i<t.length&&i>0&&(await K.writeFile(this.walPath,t.subarray(0,i)),m.info(`WAL truncated to ${i} bytes`)),n>0&&(m.info(`Replayed ${n} WAL entries`),this.walEntryCount=n,this.walSizeBytes=i),n}catch(t){return m.warn("Failed to replay WAL:",t.message),0}}reset(){this.walEntryCount=0,this.walSizeBytes=0,this.pendingWalWrites=[]}};import R from"fs/promises";import Y from"path";import{encode as cs,decode as ls}from"@msgpack/msgpack";var he=class{constructor(e){this.cacheDirectory=e,this.msgpackFile=Y.join(e,"embeddings.msgpack"),this.jsonFile=Y.join(e,"embeddings.json"),this.hashFile=Y.join(e,"file-hashes.json")}async loadVectorStore(e){let t=null,s=null;try{let o=await R.readFile(this.msgpackFile);t=ls(o),s="msgpack"}catch(o){o.code!=="ENOENT"&&m.warn(`Failed to read msgpack cache: ${o.message}`);try{let r=await R.readFile(this.jsonFile,"utf-8");t=JSON.parse(r),s="json"}catch(r){r.code!=="ENOENT"&&m.warn(`Failed to read json cache: ${r.message}`)}}if(!t)return{vectors:[],usedFormat:null};let n=t.filter(o=>{let r=Y.extname(o.file);return e.includes(r)}).map(o=>{let r=o.vector instanceof Float32Array?o.vector:new Float32Array(o.vector);return{...o,vector:r,norm:o.norm??G(r)}}),i=t.length-n.length;return i>0&&m.info(`Filtered ${i} outdated cache entries`),{vectors:n,usedFormat:s}}async saveVectorStore(e){await R.mkdir(this.cacheDirectory,{recursive:!0});let t=cs(e);await R.writeFile(this.msgpackFile,t)}async loadFileHashes(e){let t=new Map;try{let s=await R.readFile(this.hashFile,"utf-8"),n=new Map(Object.entries(JSON.parse(s)));for(let[i,o]of n){let r=Y.extname(i);e.includes(r)&&t.set(i,o)}}catch(s){s.code!=="ENOENT"&&m.warn(`Failed to read file hashes: ${s.message}`)}return t}async saveFileHashes(e){await R.mkdir(this.cacheDirectory,{recursive:!0}),await R.writeFile(this.hashFile,JSON.stringify(Object.fromEntries(e)))}async deleteLegacyJsonCache(){await R.unlink(this.jsonFile).catch(()=>{})}};var ue=class{constructor(){this.vectors=[],this.fileIndex=new Map,this.needsCompaction=!1}get size(){return this.vectors.length}getAll(){return this.vectors}setAll(e){this.vectors=e,this.rebuildIndex()}add(e){let t=this.vectors.length;this.vectors.push(e),this.fileIndex.has(e.file)||this.fileIndex.set(e.file,new Set),this.fileIndex.get(e.file).add(t)}addDirect(e){this.add(e)}removeFile(e){let t=this.fileIndex.get(e);if(!t||t.size===0)return!1;for(let s of t)this.vectors[s]=null;return this.fileIndex.delete(e),this.needsCompaction=!0,!0}removeFileDirect(e){let t=this.fileIndex.get(e);if(!(!t||t.size===0)){for(let s of t)this.vectors[s]=null;this.fileIndex.delete(e),this.compact()}}compact(){this.vectors=this.vectors.filter(e=>e!==null),this.rebuildIndex(),this.needsCompaction=!1}compactIfNeeded(){this.needsCompaction&&this.compact()}rebuildIndex(){this.fileIndex.clear();for(let e=0;e<this.vectors.length;e++){let t=this.vectors[e];t!==null&&(this.fileIndex.has(t.file)||this.fileIndex.set(t.file,new Set),this.fileIndex.get(t.file).add(e))}}clear(){this.vectors=[],this.fileIndex.clear(),this.needsCompaction=!1}hasFile(e){let t=this.fileIndex.get(e);return t!==void 0&&t.size>0}getFileChunks(e){let t=this.fileIndex.get(e);return!t||t.size===0?[]:Array.from(t).map(s=>this.vectors[s]).filter(s=>s!==null)}};var de=class{constructor(e){if(this.config=e,this.fileHashes=new Map,this.isSaving=!1,this.isCompacting=!1,this.saveDebounceTimer=null,this.pendingSave=!1,this.vectorStore=new ue,e.enableCache&&e.cacheDirectory){let t=hs.join(e.cacheDirectory,"embeddings.wal");this.serializer=new he(e.cacheDirectory),this.walManager=new le(t,e.cacheDirectory),this.walManager.onCompactionNeeded=()=>this.compactLog()}else this.serializer=null,this.walManager=null}async load(){if(!(!this.config.enableCache||!this.serializer))try{await wt.mkdir(this.config.cacheDirectory,{recursive:!0});let e=this.config.fileExtensions.map(i=>`.${i}`),{vectors:t,usedFormat:s}=await this.serializer.loadVectorStore(e),n=await this.serializer.loadFileHashes(e);this.fileHashes=n,t.length>0&&(this.vectorStore.setAll(t),m.info(`Loaded ${t.length} cached embeddings (${s})`),s==="json"&&(m.info("Migrating cache to MessagePack format..."),await this.save(),await this.serializer.deleteLegacyJsonCache())),this.walManager&&await this.walManager.replay(this.vectorStore)}catch(e){m.warn("Failed to load cache:",e.message)}}async save(){if(!(!this.config.enableCache||!this.serializer)){if(this.isSaving){m.debug("Save already in progress, skipping");return}this.isSaving=!0;try{this.vectorStore.compactIfNeeded(),await Promise.all([this.serializer.saveVectorStore(this.vectorStore.getAll()),this.serializer.saveFileHashes(this.fileHashes)]),this.walManager&&await this.walManager.clear()}catch(e){m.error("Failed to save cache:",e.message)}finally{this.isSaving=!1}}}saveDebounced(e=5e3){this.config.enableCache&&(this.pendingSave=!0,this.saveDebounceTimer&&clearTimeout(this.saveDebounceTimer),this.saveDebounceTimer=setTimeout(()=>{this.pendingSave&&!this.isSaving&&(this.pendingSave=!1,this.save().catch(t=>m.error("Debounced save failed:",t.message)))},e))}async flushPendingSave(){this.saveDebounceTimer&&(clearTimeout(this.saveDebounceTimer),this.saveDebounceTimer=null),this.pendingSave&&!this.isSaving&&(this.pendingSave=!1,await this.save())}getVectorStore(){return this.vectorStore.getAll()}setVectorStore(e){this.vectorStore.setAll(e)}getFileHash(e){return this.fileHashes.get(e)}setFileHash(e,t){this.fileHashes.set(e,t)}deleteFileHash(e){this.fileHashes.delete(e)}removeFileFromStore(e){this.vectorStore.removeFile(e)&&this.walManager&&this.walManager.append(z.DELETE_FILE,e,null)}addToStore(e){this.vectorStore.add(e),this.walManager&&this.walManager.append(z.ADD_EMBEDDING,e.file,e)}async clear(){if(this.config.enableCache)try{await wt.rm(this.config.cacheDirectory,{recursive:!0,force:!0}),this.vectorStore.clear(),this.fileHashes=new Map,this.walManager&&this.walManager.reset(),m.info(`Cache cleared successfully: ${this.config.cacheDirectory}`)}catch(e){throw m.error("Failed to clear cache:",e.message),e}}async flushWAL(){!this.config.enableCache||!this.walManager||await this.walManager.flush()}async compactLog(){if(!(!this.config.enableCache||this.isSaving||this.isCompacting)){this.isCompacting=!0;try{this.walManager&&m.info(`Compacting WAL (${this.walManager.walEntryCount} entries, ${(this.walManager.walSizeBytes/1024).toFixed(1)}KB)`),this.walManager&&await this.walManager.flush(),await this.save(),m.info("WAL compaction complete")}finally{this.isCompacting=!1}}}};import ve from"path";import $s from"os";import ds from"path";var J={"Xenova/all-MiniLM-L6-v2":256,"Xenova/all-MiniLM-L12-v2":256,"Xenova/paraphrase-MiniLM-L6-v2":128,"Xenova/paraphrase-MiniLM-L3-v2":128,"Xenova/all-mpnet-base-v2":384,"Xenova/paraphrase-mpnet-base-v2":384,"Xenova/paraphrase-multilingual-MiniLM-L12-v2":128,"Xenova/paraphrase-multilingual-mpnet-base-v2":256,"Xenova/codebert-base":512,"Xenova/graphcodebert-base":512,"Xenova/e5-small-v2":512,"Xenova/e5-base-v2":512,"Xenova/e5-large-v2":512,"Xenova/bge-small-en-v1.5":512,"Xenova/bge-base-en-v1.5":512,"Xenova/bge-large-en-v1.5":512,default:256};function us(a){if(!a)return J.default;if(J[a]!==void 0)return J[a];let e=a.toLowerCase();for(let[t,s]of Object.entries(J))if(t.toLowerCase()===e)return s;return J.default}function yt(a){let e=us(a),t=Math.floor(e*.85),s=Math.floor(t*.18);return{maxTokens:e,targetTokens:t,overlapTokens:s}}function ze(a){if(!a||a.length===0)return 0;let e=2,t=0,s=!1;for(let n=0;n<a.length;n++){let i=a.charCodeAt(n),o=i===32||i===9||i===10||i===13,r=i>=33&&i<=47||i>=58&&i<=64||i>=91&&i<=96||i>=123&&i<=126;o?s&&(t<=4?e+=1:t<=10?e+=2:e+=Math.ceil(t/4),t=0,s=!1):r?(s&&(t<=4?e+=1:t<=10?e+=2:e+=Math.ceil(t/4),t=0,s=!1),n%2===0&&e++):(t++,s=!0)}return s&&(t<=4?e+=1:t<=10?e+=2:e+=Math.ceil(t/4)),e}var xt={js:/^(export\s+)?(async\s+)?(function|class|const|let|var)\s+\w+/,jsx:/^(export\s+)?(async\s+)?(function|class|const|let|var)\s+\w+/,ts:/^(export\s+)?(async\s+)?(function|class|const|let|var|interface|type)\s+\w+/,tsx:/^(export\s+)?(async\s+)?(function|class|const|let|var|interface|type)\s+\w+/,mjs:/^(export\s+)?(async\s+)?(function|class|const|let|var)\s+\w+/,cjs:/^(export\s+)?(async\s+)?(function|class|const|let|var)\s+\w+/,py:/^(class|def|async\s+def)\s+\w+/,pyw:/^(class|def|async\s+def)\s+\w+/,pyx:/^(cdef|cpdef|def|class)\s+\w+/,java:/^(public|private|protected)?\s*(static\s+)?(class|interface|enum|void|int|String|boolean)\s+\w+/,kt:/^(class|interface|object|fun|val|var)\s+\w+/,kts:/^(class|interface|object|fun|val|var)\s+\w+/,scala:/^(class|object|trait|def|val|var)\s+\w+/,c:/^(struct|enum|union|void|int|char|float|double)\s+\w+/,cpp:/^(class|struct|namespace|template|void|int|bool)\s+\w+/,cc:/^(class|struct|namespace|template|void|int|bool)\s+\w+/,cxx:/^(class|struct|namespace|template|void|int|bool)\s+\w+/,h:/^(class|struct|namespace|template|void|int|bool)\s+\w+/,hpp:/^(class|struct|namespace|template|void|int|bool)\s+\w+/,hxx:/^(class|struct|namespace|template|void|int|bool)\s+\w+/,cs:/^(public|private|protected)?\s*(static\s+)?(class|interface|struct|enum|void|int|string|bool)\s+\w+/,csx:/^(public|private|protected)?\s*(static\s+)?(class|interface|struct|enum|void|int|string|bool)\s+\w+/,go:/^(func|type|const|var)\s+\w+/,rs:/^(pub\s+)?(fn|struct|enum|trait|impl|const|static|mod)\s+\w+/,php:/^(class|interface|trait|function|const)\s+\w+/,phtml:/^(<\?php|class|interface|trait|function)\s*/,rb:/^(class|module|def)\s+\w+/,rake:/^(class|module|def|task|namespace)\s+\w+/,swift:/^(class|struct|enum|protocol|func|var|let|extension)\s+\w+/,r:/^(\w+)\s*(<-|=)\s*function/,R:/^(\w+)\s*(<-|=)\s*function/,lua:/^(function|local\s+function)\s+\w+/,sh:/^(\w+\s*\(\)|function\s+\w+)/,bash:/^(\w+\s*\(\)|function\s+\w+)/,zsh:/^(\w+\s*\(\)|function\s+\w+)/,fish:/^function\s+\w+/,css:/^(\.|#|@media|@keyframes|@font-face|\w+)\s*[{,]/,scss:/^(\$\w+:|@mixin|@function|@include|\.|#|@media)\s*/,sass:/^(\$\w+:|=\w+|\+\w+|\.|#|@media)\s*/,less:/^(@\w+:|\.|#|@media)\s*/,styl:/^(\$\w+\s*=|\w+\(|\.|#)\s*/,html:/^(<(div|section|article|header|footer|nav|main|aside|form|table|template|script|style)\b)/i,htm:/^(<(div|section|article|header|footer|nav|main|aside|form|table|template|script|style)\b)/i,xml:/^(<\w+|\s*<!\[CDATA\[)/,svg:/^(<svg|<g|<path|<defs|<symbol)\b/,json:/^(\s*"[\w-]+"\s*:\s*[\[{])/,yaml:/^(\w[\w-]*:\s*[|>]?$|\w[\w-]*:\s*$)/,yml:/^(\w[\w-]*:\s*[|>]?$|\w[\w-]*:\s*$)/,toml:/^(\[\[?\w+\]?\]?|\w+\s*=)/,ini:/^(\[\w+\]|\w+\s*=)/,env:/^[A-Z_][A-Z0-9_]*=/,md:/^(#{1,6}\s+|```|\*{3}|_{3})/,mdx:/^(#{1,6}\s+|```|import\s+|export\s+)/,txt:/^.{50,}/,rst:/^(={3,}|-{3,}|~{3,}|\.\.\s+\w+::)/,sql:/^(CREATE|ALTER|INSERT|UPDATE|DELETE|SELECT|DROP|GRANT|REVOKE|WITH|DECLARE|BEGIN|END)\s+/i,pl:/^(sub|package|use|require)\s+\w+/,pm:/^(sub|package|use|require)\s+\w+/,vim:/^(function|command|autocmd|let\s+g:)\s*/};function vt(a){return xt[a]||xt.js}var fs=3,bt=20;function je(a,e,t){let s=a.split(`
-`),n=[],i=ds.extname(e),{targetTokens:o,overlapTokens:r}=yt(t.embeddingModel),l=vt(i.slice(1)),h=[],c=0,u=0;for(let p=0;p<s.length;p++){let x=s[p],g=ze(x),k=u+g>o,$=l.test(x.trim())&&h.length>fs;if((k||$&&u>o*.6)&&h.length>0){let ne=h.join(`
-`);ne.trim().length>bt&&n.push({text:ne,startLine:c+1,endLine:p,tokenCount:u});let j=[],F=0;if(!$&&k)for(let P=h.length-1;P>=0&&F<r;P--){let W=ze(h[P]);if(F+W<=r)j.unshift(h[P]),F+=W;else break}h=j,u=F,c=p-j.length}h.push(x),u+=g}if(h.length>0){let p=h.join(`
-`);p.trim().length>bt&&n.push({text:p,startLine:c+1,endLine:s.length,tokenCount:u})}return n}var St={js:[/(?:export\s+)?(?:async\s+)?function\s+(\w+)/g,/(?:export\s+)?class\s+(\w+)/g,/(?:export\s+)?const\s+(\w+)\s*=/g,/(?:export\s+)?let\s+(\w+)\s*=/g,/(?:export\s+)?(?:async\s+)?(\w+)\s*[=:]\s*(?:async\s+)?\([^)]*\)\s*=>/g,/(\w+)\s*:\s*(?:async\s+)?function/g,/(\w+)\s*:\s*\([^)]*\)\s*=>/g],py:[/def\s+(\w+)\s*\(/g,/class\s+(\w+)/g,/(\w+)\s*=\s*lambda/g],java:[/(?:public|private|protected)?\s*(?:static\s+)?(?:final\s+)?(?:\w+\s+)+(\w+)\s*\(/g,/class\s+(\w+)/g,/interface\s+(\w+)/g,/enum\s+(\w+)/g],go:[/func\s+(?:\([^)]+\)\s+)?(\w+)/g,/type\s+(\w+)\s+(?:struct|interface)/g],rs:[/fn\s+(\w+)/g,/struct\s+(\w+)/g,/enum\s+(\w+)/g,/trait\s+(\w+)/g,/impl\s+(?:<[^>]+>\s+)?(\w+)/g],rb:[/def\s+(\w+)/g,/class\s+(\w+)/g,/module\s+(\w+)/g],php:[/function\s+(\w+)/g,/class\s+(\w+)/g,/interface\s+(\w+)/g,/trait\s+(\w+)/g]};var ps={js:"js",jsx:"js",ts:"js",tsx:"js",mjs:"js",cjs:"js",py:"py",pyw:"py",java:"java",kt:"java",scala:"java",cs:"java",go:"go",rs:"rs",rb:"rb",rake:"rb",php:"php",phtml:"php"};function We(a){let e=ps[a]||"js";return St[e]||St.js}function ms(a){return a.replace(/([a-z])([A-Z])/g,"$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g,"$1 $2").replace(/_/g," ").replace(/-/g," ").toLowerCase().trim()}function Oe(a,e="js"){let t=We(e),s=new Set;for(let n of t){n.lastIndex=0;let i;for(;(i=n.exec(a))!==null;){let o=i[1];if(!o||o.length<2)continue;let r=ms(o).split(/\s+/);for(let l of r)l.length>=2&&s.add(l)}}return Array.from(s)}import kt from"path";import gs from"os";import{Worker as ws}from"worker_threads";import{fileURLToPath as ys}from"url";var xs=kt.dirname(ys(import.meta.url)),vs=12e4,bs=3e5,fe=class{constructor(e){this.config=e,this.workers=[],this.workerReady=[],this._initialized=!1}get isAvailable(){return this._initialized&&this.workers.length>0}get workerCount(){return this.workers.length}async initialize(){if(this.config.device&&this.config.device!=="cpu"){f.info(`GPU mode (${this.config.device}) - using main thread embedder`),this._initialized=!0;return}let e=this.config.workerThreads==="auto"?Math.max(1,gs.cpus().length-1):this.config.workerThreads||1;if(e<=1){f.info("Single-threaded mode (1 CPU detected)"),this._initialized=!0;return}this.config.verbose&&f.info(`Worker config: workerThreads=${this.config.workerThreads}, resolved to ${e}`),f.info(`Initializing ${e} worker threads...`);let t=kt.join(xs,"../embedding/worker.js");for(let s=0;s<e;s++)try{let n=new ws(t,{workerData:{embeddingModel:this.config.embeddingModel,verbose:this.config.verbose}}),i=new Promise((o,r)=>{let l=setTimeout(()=>r(new Error("Worker init timeout")),vs);n.once("message",h=>{clearTimeout(l),h.type==="ready"?o(n):h.type==="error"&&r(new Error(h.error))}),n.once("error",h=>{clearTimeout(l),r(h)})});this.workers.push(n),this.workerReady.push(i)}catch(n){f.info(`Failed to create worker ${s}: ${n.message}`)}try{await Promise.all(this.workerReady),f.info(`${this.workers.length} workers ready`),this.config.verbose&&f.info(`Each worker loaded model: ${this.config.embeddingModel}`),this._initialized=!0}catch(s){f.info(`Worker initialization failed: ${s.message}, falling back to single-threaded`),this.terminate()}}terminate(){for(let e of this.workers)e.postMessage({type:"shutdown"});this.workers=[],this.workerReady=[],this._initialized=!1}async processChunks(e,t){if(this.workers.length===0)return t.processChunks(e);let s=[],n=Math.ceil(e.length/this.workers.length),i=[];this.config.verbose&&f.info(`Distributing ${e.length} chunks across ${this.workers.length} workers (~${n} chunks each)`);for(let l=0;l<this.workers.length;l++){let h=e.slice(l*n,(l+1)*n);if(h.length===0)continue;this.config.verbose&&f.info(`Worker ${l}: processing ${h.length} chunks`);let c=this._processWorkerBatch(l,h);i.push(c)}let o=await Promise.all(i),r=[];for(let l=0;l<o.length;l++){let h=o[l];!h.failed&&h.results.length>0?s.push(...h.results):h.failed&&h.chunks&&h.chunks.length>0&&(r.push(...h.chunks),h.error&&f.debug(`Worker batch ${l} failed: ${h.error}`))}if(r.length>0){f.info(`Retrying ${r.length} chunks with processor fallback...`);let l=await t.processChunks(r);s.push(...l)}return s}_processWorkerBatch(e,t){return new Promise(s=>{let n=this.workers[e],i=`batch-${e}-${Date.now()}`,o=!1,r=()=>{o||(o=!0,clearTimeout(l),n.off("message",h),n.off("error",c))},l=setTimeout(()=>{r(),f.info(`Worker ${e} timed out, falling back to single-threaded for this batch`),s({results:[],failed:!0,error:"timeout",chunks:t})},bs),h=u=>{u.batchId===i&&(r(),u.type==="results"?s({results:u.results,failed:!1,error:null,chunks:t}):u.type==="error"&&(f.info(`Worker ${e} error: ${u.error}`),s({results:[],failed:!0,error:u.error,chunks:t})))},c=u=>{r(),f.info(`Worker ${e} crashed: ${u.message}`),s({results:[],failed:!0,error:u.message,chunks:t})};n.once("error",c),n.on("message",h),n.postMessage({type:"process",chunks:t,batchId:i})})}};import{fdir as Ss}from"fdir";import ks from"fs/promises";import Be from"path";import Cs from"ignore";var pe=class{constructor(e){this.config=e,this.ig=null,this.extensions=null,this.excludeDirs=null}async loadIgnorePatterns(){this.extensions=new Set(this.config.fileExtensions.map(e=>`.${e}`)),this.ig=Cs(),this.ig.add(this.config.excludePatterns),this.ig.add(".workspace-semantic-index-cache/");try{let e=Be.join(this.config.searchDirectory,".gitignore"),t=await ks.readFile(e,"utf-8");this.ig.add(t),this.config.verbose&&f.info("Loaded .gitignore patterns")}catch{}this.config.verbose&&f.info(`Using ${this.config.excludePatterns.length+1} exclude patterns`),this.excludeDirs=new Set(["node_modules",".git",".next","dist","build",".cache",".workspace-semantic-index-cache",".turbo",".pnpm-store","__pycache__","venv",".venv","target","bin","obj","out","coverage",".idea",".vscode",".vs","vendor","bower_components"]);for(let e of this.config.excludePatterns){let t=e.match(/^([^/*]+)\/?$/);t&&this.excludeDirs.add(t[1])}}isIgnored(e){return this.ig?this.ig.ignores(e):!1}async discover(){let e=Date.now();this.ig||await this.loadIgnorePatterns();let s=await new Ss().withFullPaths().exclude(n=>this.excludeDirs.has(n)).filter(n=>{if(!this.extensions.has(Be.extname(n)))return!1;let i=Be.relative(this.config.searchDirectory,n);return!this.ig.ignores(i)}).crawl(this.config.searchDirectory).withPromise();return f.info(`File discovery: ${s.length} files in ${Date.now()-e}ms`),s}};import me from"fs/promises";import Ts from"crypto";function He(a){return Ts.createHash("sha256").update(a).digest("hex")}var ge=class{constructor(e,t){this.cache=e,this.config=t}async checkFile(e){try{let t=await me.stat(e);if(t.isDirectory()||t.size>this.config.maxFileSize)return null;let s=`${t.mtimeMs}:${t.size}`,n=this.cache.getFileHash(e);if(n&&n.startsWith(s+":"))return null;let i=await me.readFile(e,"utf-8"),o=He(i),r=`${s}:${o}`;return n&&n.split(":")[2]===o?(this.cache.setFileHash(e,r),null):{file:e,content:i,hash:r}}catch{return null}}updateHash(e,t){this.cache.setFileHash(e,t)}async filterChanged(e){let t=Date.now(),s=[],n={unchanged:0,tooLarge:0,error:0,quickSkip:0},i=500;for(let r=0;r<e.length;r+=i){let l=e.slice(r,r+i),h=await Promise.all(l.map(async c=>{try{let u=await me.stat(c);if(u.isDirectory())return null;if(u.size>this.config.maxFileSize)return n.tooLarge++,null;let p=`${u.mtimeMs}:${u.size}`,x=this.cache.getFileHash(c);if(x&&x.startsWith(p+":"))return n.quickSkip++,null;let g=await me.readFile(c,"utf-8"),k=He(g),$=`${p}:${k}`;return x&&x.split(":")[2]===k?(this.cache.setFileHash(c,$),n.unchanged++,null):{file:c,content:g,hash:$}}catch{return n.error++,null}}));for(let c of h)c&&s.push(c)}let o=n.quickSkip+n.unchanged;return f.info(`Pre-filter: ${s.length} changed, ${o} unchanged (${n.quickSkip} quick, ${n.unchanged} content-match), ${n.tooLarge} too large, ${n.error} errors (${Date.now()-t}ms)`),s}};import Ms from"@parcel/watcher";import we from"path";import _s from"ignore";var ye=class{constructor(e){this.config=e,this._subscription=null,this._active=!1,this._error=null,this._pendingEvents=new Map,this._validExtensions=new Set(e.fileExtensions.map(t=>`.${t}`)),this._ig=_s().add(e.excludePatterns||[])}get isActive(){return this._active}get lastError(){return this._error}async start(e){let{onFileChange:t,onFileDelete:s,shouldSkip:n}=e,i=(o,r)=>{this._pendingEvents.has(o)&&clearTimeout(this._pendingEvents.get(o)),this._pendingEvents.set(o,setTimeout(async()=>{if(this._pendingEvents.delete(o),n&&n()){if(this.config.verbose){let h=we.relative(this.config.searchDirectory,o);f.debug(`Skipping file change during indexAll: ${h}`)}return}let l=we.relative(this.config.searchDirectory,o);f.info(`File ${r}: ${l}`),await t(o)},300))};try{let o=await Ms.subscribe(this.config.searchDirectory,(r,l)=>{if(r){this._error=r.message,f.error(`File watcher error: ${r.message}`);return}for(let h of l){let c=h.path,u=we.extname(c);if(!this._validExtensions.has(u))continue;let p=we.relative(this.config.searchDirectory,c);this._ig.ignores(p)||(h.type==="create"||h.type==="update"?i(c,h.type==="create"?"added":"changed"):h.type==="delete"&&(f.info(`File deleted: ${p}`),s(c)))}},{ignore:this.config.excludePatterns||[]});this._subscription=o,this._active=!0,this._error=null,f.info("File watcher enabled for incremental indexing")}catch(o){this._active=!1,this._error=o.message,f.error(`Failed to start file watcher: ${o.message}`)}}async stop(){for(let e of this._pendingEvents.values())clearTimeout(e);if(this._pendingEvents.clear(),this._subscription){try{await this._subscription.unsubscribe()}catch(e){f.error(`Error stopping file watcher: ${e.message}`)}this._subscription=null}this._active=!1,f.info("File watcher stopped")}};var xe=class{constructor(e=null){this._server=e}setServer(e){this._server=e}get server(){return this._server}send(e,t,s){if(this._server)try{this._server.sendNotification("notifications/progress",{progressToken:"indexing",progress:e,total:t,message:s})}catch{}}complete(e){this.send(100,100,e)}sendDiscoveryComplete(e){this.send(5,100,`Discovered ${e} files`)}sendFilteringComplete(e){this.send(10,100,`Processing ${e} changed files`)}sendIndexingProgress(e,t){let s=Math.floor(10+e/t*85);this.send(s,100,`Indexed ${e}/${t} files`)}};var be=class{constructor(e,t,s,n=null){this.processor=e,this.cache=t,this.config=s,this.isIndexing=!1,this.workerPool=new fe(s),this.fileDiscovery=new pe(s),this.changeDetector=new ge(t,s),this.fileWatcher=new ye(s),this.progressReporter=new xe(n),this.watcher=null,this.workers=[],this.workerReady=[]}get watcherActive(){return this.fileWatcher.isActive}get watcherError(){return this.fileWatcher.lastError}async initializeWorkers(){await this.workerPool.initialize(),this.workers=this.workerPool.workers,this.workerReady=this.workerPool.workerReady}terminateWorkers(){this.workerPool.terminate(),this.workers=[],this.workerReady=[]}async ensureProcessorReady(){if(!this.processor?.initialized&&this.processor&&!this.processor.initialized){let e=Date.now();await this.processor.initialize(),this.config.verbose&&f.info(`Processor initialized in ${Date.now()-e}ms`)}}async indexFile(e){let t=ve.basename(e);this.config.verbose&&f.info(`Processing: ${t}...`);try{let s=await this.changeDetector.checkFile(e);if(!s)return this.config.verbose&&f.info(`Skipped ${t} (unchanged or too large)`),0;let{content:n,hash:i}=s;this.config.verbose&&f.info(`Indexing ${t}...`),this.cache.removeFileFromStore(e);let o=je(n,e,this.config),r=0;if(o.length>1&&this.processor.supportsBatching())try{let l=await this.processor.processChunks(o.map(c=>({text:c.text,file:e,startLine:c.startLine,endLine:c.endLine}))),h=ve.extname(e).slice(1);for(let c of l)c.success?(this.cache.addToStore({file:e,startLine:c.startLine,endLine:c.endLine,content:c.content,vector:c.vector,norm:c.norm,symbols:Oe(c.content,h)}),r++):f.info(`Failed to embed chunk in ${t}:`,c.error)}catch(l){f.info(`Batch failed for ${t}:`,l.message)}else{let l=ve.extname(e).slice(1);for(let h of o)try{let{vector:c,norm:u}=await this.processor.embedSingle(h.text);this.cache.addToStore({file:e,startLine:h.startLine,endLine:h.endLine,content:h.text,vector:c,norm:u,symbols:Oe(h.text,l)}),r++}catch(c){f.info(`Failed to embed chunk in ${t}:`,c.message)}}return this.cache.setFileHash(e,i),this.config.verbose&&f.info(`Completed ${t} (${r} chunks)`),r}catch(s){return f.info(`Error indexing ${t}:`,s.message),0}}async indexAll(e=!1){if(this.isIndexing)return f.warn("Indexing already in progress, skipping concurrent request"),{skipped:!0,reason:"Indexing already in progress"};this.isIndexing=!0;try{e&&(f.info("Force reindex requested: clearing cache"),this.cache.setVectorStore([]),this.cache.fileHashes=new Map);let t=Date.now();f.info(`Starting optimized indexing in ${this.config.searchDirectory}...`);let s=this.ensureProcessorReady(),n=await this.fileDiscovery.discover();if(await s,n.length===0)return f.warn("No files found to index"),this.progressReporter.complete("No files found to index"),{skipped:!1,filesProcessed:0,chunksCreated:0,message:"No files found to index"};this.progressReporter.sendDiscoveryComplete(n.length),e||this._pruneDeletedFiles(n);let i=await this.changeDetector.filterChanged(n);if(i.length===0){f.info("All files unchanged, nothing to index"),this.progressReporter.complete("All files up to date"),await this.cache.save();let p=this.cache.getVectorStore();return{skipped:!1,filesProcessed:0,chunksCreated:0,totalFiles:new Set(p.map(x=>x.file)).size,totalChunks:p.length,message:"All files up to date"}}this.progressReporter.sendFilteringComplete(i.length);let{adaptiveBatchSize:o,useWorkers:r}=await this._setupProcessingMode(n.length),{totalChunks:l,processedFiles:h}=await this._processFiles(i,o,r);r&&this.terminateWorkers();let c=((Date.now()-t)/1e3).toFixed(1);this.progressReporter.send(100,100,`Complete: ${l} chunks in ${c}s`),await this.cache.save();let u=this.cache.getVectorStore();return{skipped:!1,filesProcessed:h,chunksCreated:l,totalFiles:new Set(u.map(p=>p.file)).size,totalChunks:u.length,duration:c,message:`Indexed ${h} files (${l} chunks) in ${c}s`}}finally{this.isIndexing=!1}}setupFileWatcher(){this.config.watchFiles&&(this.pendingFileEvents=new Map,this.fileWatcher.start({onFileChange:async e=>{await this.indexFile(e),this.cache.saveDebounced(2e3)},onFileDelete:e=>{let t=ve.relative(this.config.searchDirectory,e);f.info(`File deleted: ${t}`),this.cache.removeFileFromStore(e),this.cache.deleteFileHash(e),this.cache.saveDebounced(2e3)},shouldSkip:()=>this.isIndexing}).then(()=>{this.watcher=this.fileWatcher._subscription}))}_pruneDeletedFiles(e){let t=new Set(e),s=Array.from(this.cache.fileHashes.keys()),n=0;for(let i of s)t.has(i)||(this.cache.removeFileFromStore(i),this.cache.deleteFileHash(i),n++);n>0&&this.config.verbose&&f.info(`Pruned ${n} deleted/excluded files from index`)}async _setupProcessingMode(e){let t=this.config.fileProcessingBatchSize||this.config.batchSize||100,s=e>1e4?512:e>1e3?256:t,n=this.config.device&&this.config.device!=="cpu",i=ut(this.config.device||"cpu"),o=this.config.numThreads!==void 0&&this.config.numThreads!==1,r=i&&!o&&$s.cpus().length>1&&(this.config.workerThreads==="auto"||this.config.workerThreads>1);return n?f.info(`GPU mode (${this.config.device}) - using batched processor`):r?(await this.initializeWorkers(),f.info(`Multi-threaded mode: ${this.workerPool.workerCount} workers active`)):o?f.info(`ONNX threading mode (${this.config.numThreads===0?"auto":this.config.numThreads} threads)`):f.info("Single-threaded mode"),{adaptiveBatchSize:s,useWorkers:r}}async _processFiles(e,t,s){let n=0,i=0,o=0,r=new oe("Indexer",{debounceMs:500});r.start({totalFiles:e.length,totalChunks:0,filesProcessed:0,chunksProcessed:0,currentFile:"Starting..."}),f.info(`Processing ${e.length} files (batch size: ${t})`);for(let l=0;l<e.length;l+=t){let h=e.slice(l,l+t),c=this._chunkBatch(h);o=Math.max(o,r.chunksProcessed+c.length);let u;s&&this.workerPool.isAvailable?u=await this.workerPool.processChunks(c,this.processor):u=await this.processor.processChunks(c),n+=this._storeResults(u,c),i+=h.length,o=Math.max(o,n),r.update({filesProcessed:i,chunksProcessed:n,totalChunks:o,currentFile:"Processing..."}),this.progressReporter.sendIndexingProgress(i,e.length)}return r.update({filesProcessed:e.length,chunksProcessed:n,totalChunks:n}),r.render(),r.complete(`Indexed ${e.length} files, ${n} chunks`),{totalChunks:n,processedFiles:i}}_chunkBatch(e){let t=[];for(let{file:s,content:n,hash:i}of e){this.cache.removeFileFromStore(s);let o=je(n,s,this.config);for(let r of o)t.push({file:s,text:r.text,startLine:r.startLine,endLine:r.endLine,hash:i})}return t}_storeResults(e,t){let s=new Map;for(let o of t)s.has(o.file)||s.set(o.file,o.hash);let n=new Map,i=0;for(let o of e){o.success&&(this.cache.addToStore({file:o.file,startLine:o.startLine,endLine:o.endLine,content:o.content,vector:o.vector,norm:o.norm}),i++);let r=s.get(o.file);r&&n.set(o.file,r)}for(let[o,r]of n)this.cache.setFileHash(o,r);return i}};import A from"path";import{LRUCache as Is}from"lru-cache";var Es={req:"request",res:"response",ctx:"context",cb:"callback",fn:"function",arr:"array",obj:"object",str:"string",num:"number",bool:"boolean",idx:"index",len:"length",msg:"message",pwd:"password",usr:"user",btn:"button",img:"image",src:"source",dest:"destination",tmp:"temporary",prev:"previous",curr:"current",cfg:"config",env:"environment",err:"error",auth:"authentication",admin:"administrator",db:"database",api:"interface",util:"utility",init:"initialize",del:"delete",val:"value",var:"variable",param:"parameter",args:"arguments",opts:"options",props:"properties",desc:"description",info:"information",max:"maximum",min:"minimum",avg:"average",cnt:"count",vec:"vector",elem:"element",attr:"attribute",ref:"reference",ptr:"pointer",buf:"buffer",fmt:"format",dir:"directory",ext:"extension"};function U(a){return a.replace(/([a-z])([A-Z])/g,"$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g,"$1 $2").replace(/_/g," ").replace(/-/g," ").toLowerCase().trim()}function Ds(a){return a.split(/\s+/).map(t=>{let s=t.toLowerCase();return Es[s]||t}).join(" ")}function Ct(a,e={}){let t=a;t=U(t),t=Ds(t);let s=e.embeddingModel||"";return(s.toLowerCase().includes("e5")||s.toLowerCase().includes("bge"))&&(t=`query: ${t}`),t}var ee={EXACT_NAME:"exact_name",CONCEPTUAL:"conceptual",MIXED:"mixed"};function Tt(a){let e=a.trim(),t=/^[a-z]+[A-Z][a-zA-Z0-9]*$/.test(e),s=/^[A-Z][a-zA-Z0-9]*$/.test(e),n=/^[a-z]+(_[a-z]+)+$/.test(e),i=/^[a-z]+(-[a-z]+)+$/.test(e),o=/^[a-zA-Z0-9_]+$/.test(e)&&!e.includes(" "),r=e.includes(" "),l=e.split(/\s+/).length;return(t||s||n||i)&&!r?{intent:ee.EXACT_NAME,confidence:.95,adjustments:{bm25Weight:.7,semanticWeight:.3,exactMatchBoost:2}}:o&&e.length<15?{intent:ee.MIXED,confidence:.7,adjustments:{bm25Weight:.5,semanticWeight:.5,exactMatchBoost:1.5}}:r&&l>=2?/function|class|method|variable|const|let|var|import|export/i.test(e)?{intent:ee.MIXED,confidence:.8,adjustments:{bm25Weight:.4,semanticWeight:.6,exactMatchBoost:1.2}}:{intent:ee.CONCEPTUAL,confidence:.9,adjustments:{bm25Weight:.3,semanticWeight:.7,exactMatchBoost:1}}:{intent:ee.MIXED,confidence:.5,adjustments:{bm25Weight:.5,semanticWeight:.5,exactMatchBoost:1.5}}}function Ge(a){let e=[],t=-1,s=!1;for(let n=0;n<=a.length;n++){let i=n<a.length?a.charCodeAt(n):0,o=i>=97&&i<=122,r=i>=65&&i<=90,l=i>=48&&i<=57,h=o||r||l;(!h||r&&s||i===95||i===45)&&t>=0&&(n-t>=1&&e.push(a.slice(t,n).toLowerCase()),t=-1),h&&t<0&&(t=n),s=o}return e}var Se=class{constructor(e=1.5,t=.75){this.k1=e,this.b=t,this.documents=[],this.docFrequency=new Map,this.indexMap=new Map,this.avgDocLength=0,this.totalDocs=0}index(e){this.documents=[],this.docFrequency.clear(),this.indexMap.clear();let t=0;for(let s=0;s<e.length;s++){let n=Ge(e[s]),i=new Set(n),o=new Map;for(let l of n)o.set(l,(o.get(l)||0)+1);let r={tokens:n,length:n.length,originalIndex:s,tokenSet:i,tf:o};this.indexMap.set(s,this.documents.length),this.documents.push(r),t+=n.length;for(let l of i)this.docFrequency.set(l,(this.docFrequency.get(l)||0)+1)}this.totalDocs=e.length,this.avgDocLength=t/(e.length||1)}addDocument(e,t){let s=Ge(e),n=new Set(s),i=new Map;for(let l of s)i.set(l,(i.get(l)||0)+1);let o={tokens:s,length:s.length,originalIndex:t,tokenSet:n,tf:i};this.indexMap.set(t,this.documents.length),this.documents.push(o);for(let l of n)this.docFrequency.set(l,(this.docFrequency.get(l)||0)+1);let r=this.avgDocLength*this.totalDocs;this.totalDocs++,this.avgDocLength=(r+s.length)/this.totalDocs}removeDocument(e){let t=this.indexMap.get(e);if(t===void 0)return!1;let s=this.documents[t];for(let i of s.tokenSet){let o=(this.docFrequency.get(i)||1)-1;o<=0?this.docFrequency.delete(i):this.docFrequency.set(i,o)}let n=this.avgDocLength*this.totalDocs;this.totalDocs--,this.avgDocLength=this.totalDocs>0?(n-s.length)/this.totalDocs:0,this.documents.splice(t,1),this.indexMap.delete(e);for(let i=t;i<this.documents.length;i++)this.indexMap.set(this.documents[i].originalIndex,i);return!0}hasDocument(e){return this.indexMap.has(e)}idf(e){let t=this.docFrequency.get(e)||0;return Math.log((this.totalDocs-t+.5)/(t+.5)+1)}scoreDocument(e,t){let s=0,n=e.tf;for(let i of t){if(!e.tokenSet.has(i))continue;let o=n.get(i)||0,r=e.length,l=this.idf(i),h=o*(this.k1+1),c=o+this.k1*(1-this.b+this.b*(r/this.avgDocLength));s+=l*(h/c)}return s}search(e,t=100){let s=Ge(e);if(s.length===0)return[];let n=[];for(let i=0;i<this.documents.length;i++){let o=this.scoreDocument(this.documents[i],s);o>0&&n.push({index:i,score:o})}return n.sort((i,o)=>o.score-i.score),n.slice(0,t)}};function Mt(a,e,t=.6){let s=new Map;for(let{index:i,score:o}of a)s.set(i,{semantic:o,bm25:0});let n=Math.max(...e.map(i=>i.score),.001);for(let{index:i,score:o}of e)s.has(i)||s.set(i,{semantic:0,bm25:0}),s.get(i).bm25=o/n;return Array.from(s.entries()).map(([i,{semantic:o,bm25:r}])=>({index:i,score:t*o+(1-t)*r,semantic:o,bm25:r})).sort((i,o)=>o.score-i.score)}function Ls(a,e){let t=A.normalize(a),s=A.normalize(e),n=A.relative(s,t),i=A.isAbsolute(n),o=n.startsWith("..")||n.startsWith(".."+A.sep);return!i&&!o}var ke=class{constructor(e,t,s){this.processor=null,this.cache=null,this.config=null,this.bm25=null,this.lastVectorStoreSize=0,this.queryCache=null,this.useQueryCache=!0,this.processor=e,this.cache=t,this.config=s,this.bm25=null,this.lastVectorStoreSize=0,this.queryCache=new Is({max:s.queryCacheSize||1e3,maxSize:50*1024*1024,sizeCalculation:n=>n.embedding?.length*4||n.vector?.length*4||100,ttl:1e3*60*60,allowStale:!0,updateAgeOnGet:!0}),this.useQueryCache=s.useQueryCache!==!1}ensureBM25Index(){let e=this.cache.getVectorStore();if(!this.bm25||e.length!==this.lastVectorStoreSize){this.bm25=new Se;let t=e.map(s=>s.content);this.bm25.index(t),this.lastVectorStoreSize=e.length}}async search(e,t,s={}){let n=Date.now(),i=1e4;if(!e||typeof e!="string"||!e.trim())return{results:[],message:"Please provide a search query.",diagnostics:null};if(e.length>i)return{results:[],message:`Query too long. Maximum length is ${i} characters.`,diagnostics:null};let o=Math.min(Math.max(1,t||this.config.maxResults||10),100),r=this.cache.getVectorStore();if(r.length===0)return{results:[],message:"No code has been indexed yet. Please wait for initial indexing to complete.",diagnostics:null};let l=new Map;for(let d=0;d<r.length;d++)l.set(r[d],d);let h=this.config.searchDirectory,c=r.filter(d=>Ls(d.file,h)),u=r.length-c.length;if(s.fileTypes&&s.fileTypes.length>0){let d=s.fileTypes.filter(v=>typeof v=="string"&&v.length>0),w=new Set(d.map(v=>v.startsWith(".")?v:`.${v}`)),_=c.length;c=c.filter(v=>{let X=A.extname(v.file);return w.has(X)}),u+=_-c.length}if(c.length===0)return{results:[],message:`No code found matching file types: ${s.fileTypes?.join(", ")}`,diagnostics:null};this.ensureBM25Index();let p=Tt(e),{adjustments:x}=p,g=Ct(e,this.config),k=null,$=null;if(this.useQueryCache){let d=this.queryCache.get(g);d!==void 0&&(k=d.vector,$=d.norm,Re.debug(`[Search] Query cache hit: "${e.substring(0,30)}${e.length>30?"...":""}"`))}if(!k){let d=await this.processor.embedSingle(g);k=d.vector,$=d.norm,this.useQueryCache&&this.queryCache.set(g,{vector:k,norm:$})}let Ee=U(e).split(/\s+/).filter(d=>d.length>2),ne=e.toLowerCase(),j=c.map((d,w)=>{let _=l.get(d);return{filteredIdx:w,originalIdx:_,chunk:d}}),F=new Map;for(let d of j)F.set(d.originalIdx,d);let P=j.map(({filteredIdx:d,originalIdx:w,chunk:_})=>{let v=_.norm?mt(k,_.vector,$,_.norm):pt(k,_.vector);return{index:w,filteredIdx:d,score:v,semanticScore:v}}).sort((d,w)=>w.score-d.score).slice(0,100),W=this.bm25.search(e,100),De=W.filter(d=>F.has(d.index)).map(d=>{let w=F.get(d.index);return{...d,filteredIdx:w.filteredIdx,bm25Score:d.score}}),Lt=x.semanticWeight,Ft=Mt(P,De,Lt),Pt=new Map(P.map(d=>[d.index,d])),Rt=new Map(De.map(d=>[d.index,d])),At=new Map(P.map((d,w)=>[d.index,w+1])),Nt=new Map(De.map((d,w)=>[d.index,w+1])),zt=W.length>0?Math.max(...W.map(d=>d.score)):.001,Ke=Ft.slice(0,t*2).map(({index:d,score:w})=>{let _=r[d],v=w,X=Pt.get(d),Je=Rt.get(d),Ot=X?.semanticScore||0,Bt=Je?Je.bm25Score/zt:0,Ht=_.content.toLowerCase(),ie=[],et=!1;Ht.includes(ne)&&(v+=x.exactMatchBoost*.05,et=!0,ie.push(`exact phrase "${e}"`));let Le=!1,Gt=_.symbols||[];for(let tt of Gt){for(let st of Ee)if(tt.includes(st)||st.includes(tt)){v+=.02,Le=!0,ie.some(Xt=>Xt.includes("symbol"))||ie.push("symbol match");break}if(Le)break}let Ut=At.get(d)||0,qt=Nt.get(d)||0;return{..._,score:v,rrfScore:w,_explanation:{semanticScore:(Ot*100).toFixed(1),semanticRank:Ut||"N/A",bm25Rank:qt||"N/A",bm25Score:(Bt*100).toFixed(1),hasExactMatch:et,hasSymbolMatch:Le,matchReasons:ie,intent:p.intent}}});Ke.sort((d,w)=>w.score-d.score);let Ie=[],Ye=new Map;for(let d of Ke){let w=Ye.get(d.file)||[];if(!w.some(([v,X])=>!(d.endLine<v||d.startLine>X))&&(Ie.push(d),w.push([d.startLine,d.endLine]),Ye.set(d.file,w),Ie.length>=t))break}let jt=Ie,Wt=Date.now()-n;return{results:jt,message:null,diagnostics:{query:e,processedQuery:g,intent:p.intent,intentConfidence:p.confidence,chunksSearched:c.length,chunksFiltered:u,searchTimeMs:Wt,queryCacheSize:this.queryCache.size}}}clearQueryCache(){this.queryCache.clear(),Re.debug("[Search] Query cache cleared")}formatResults(e,t=null){if(e.length===0)return"No matching code found for your query.";let s="";return t&&(s+=`> **Search:** ${t.chunksSearched} chunks in ${t.searchTimeMs}ms`,t.intent!=="mixed"&&(s+=` | Intent: ${t.intent}`),s+=`
+};
+var COLORS = {
+  reset: "\x1B[0m",
+  dim: "\x1B[2m",
+  red: "\x1B[31m",
+  yellow: "\x1B[33m",
+  blue: "\x1B[34m",
+  cyan: "\x1B[36m",
+  green: "\x1B[32m"
+};
+var LogManager = class {
+  constructor() {
+    this.level = LogLevel.INFO;
+    this.activeProgressBar = null;
+    this.isTTY = process.stderr.isTTY;
+    this.format = process.env.LOG_FORMAT === "json" ? "json" : "text";
+  }
+  setLevel(level) {
+    this.level = level;
+  }
+  setFormat(format) {
+    this.format = format === "json" ? "json" : "text";
+  }
+  registerProgressBar(bar) {
+    this.activeProgressBar = bar;
+  }
+  unregisterProgressBar(bar) {
+    if (this.activeProgressBar === bar) {
+      this.activeProgressBar = null;
+    }
+  }
+  /**
+   * Safe serializer for Error objects (preserves stack/message) 
+   * and handles circular references.
+   */
+  _serialize(data) {
+    if (data instanceof Error) {
+      return {
+        ...data,
+        // spread first so we can overwrite/normalize standard props
+        name: data.name,
+        message: data.message,
+        stack: data.stack,
+        cause: data.cause ? this._serialize(data.cause) : void 0
+      };
+    }
+    return data;
+  }
+  _write(level, tag, message, data) {
+    if (level < this.level) return;
+    if (this.format === "json") {
+      this._writeJson(level, tag, message, data);
+    } else {
+      this._writeText(level, tag, message, data);
+    }
+  }
+  _writeJson(level, tag, message, data) {
+    const record = {
+      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+      level: LOG_LEVEL_NAMES[level]?.trim(),
+      tag,
+      message,
+      data: data ? this._serialize(data) : void 0
+    };
+    process.stderr.write(JSON.stringify(record) + "\n");
+  }
+  _writeText(level, tag, message, data) {
+    const timestamp = (/* @__PURE__ */ new Date()).toISOString().split("T")[1].slice(0, 8);
+    const levelName = LOG_LEVEL_NAMES[level] || "UNKNOWN";
+    let color = COLORS.reset;
+    if (level === LogLevel.ERROR) color = COLORS.red;
+    else if (level === LogLevel.WARN) color = COLORS.yellow;
+    else if (level === LogLevel.DEBUG) color = COLORS.dim;
+    const prefix = `${COLORS.dim}${timestamp}${COLORS.reset} ${color}[${levelName}]${COLORS.reset} [${tag}]`;
+    let line = `${prefix} ${message}`;
+    if (data) {
+      if (data instanceof Error) {
+        line += `
+${COLORS.red}${data.stack || data.message}${COLORS.reset}`;
+      } else if (typeof data === "object") {
+        try {
+          line += ` ${COLORS.dim}${JSON.stringify(data, (k, v) => {
+            if (v instanceof Error) {
+              return { name: v.name, message: v.message, stack: v.stack };
+            }
+            return v;
+          })}${COLORS.reset}`;
+        } catch (e) {
+          line += ` ${COLORS.dim}[Circular]${COLORS.reset}`;
+        }
+      } else {
+        line += ` ${data}`;
+      }
+    }
+    if (this.activeProgressBar && this.isTTY) {
+      process.stderr.write("\r\x1B[K");
+      console.error(line);
+      this.activeProgressBar.render();
+    } else {
+      console.error(line);
+    }
+  }
+  debug(tag, msg, data) {
+    this._write(LogLevel.DEBUG, tag, msg, data);
+  }
+  info(tag, msg, data) {
+    this._write(LogLevel.INFO, tag, msg, data);
+  }
+  success(tag, msg, data) {
+    this._write(LogLevel.SUCCESS, tag, msg, data);
+  }
+  warn(tag, msg, data) {
+    this._write(LogLevel.WARN, tag, msg, data);
+  }
+  error(tag, msg, data) {
+    this._write(LogLevel.ERROR, tag, msg, data);
+  }
+  /**
+   * Print a phase banner for clear workflow separation
+   * @param {string} tag - Component tag
+   * @param {string} phaseName - Name of the phase
+   */
+  phase(tag, phaseName) {
+    if (this.format === "json") {
+      this._writeJson(LogLevel.INFO, tag, `Phase: ${phaseName}`, null);
+      return;
+    }
+    const line = "\u2500".repeat(40);
+    const indicator = this.isTTY ? "\u{1F4C1}" : ">>";
+    this._writeText(LogLevel.INFO, tag, `
+${line}
+${indicator} ${phaseName}
+${line}`, null);
+  }
+};
+var logManager = new LogManager();
 
-`),s+=e.map((n,i)=>{let o=A.relative(this.config.searchDirectory,n.file),r=n._explanation,l="";if(r){let h=[];h.push(`${r.semanticScore}% semantic`),r.bm25Rank!=="N/A"&&h.push(`BM25 #${r.bm25Rank}`),r.hasExactMatch&&h.push("exact match"),r.hasSymbolMatch&&h.push("symbol match"),l=`
-> ${h.join(" | ")}`}return`## Result ${i+1} (Relevance: ${(n.score*100).toFixed(1)}%)${l}
-**File:** \`${o}\`
-**Lines:** ${n.startLine}-${n.endLine}
+// src/utils/logger.js
+var timers = /* @__PURE__ */ new Map();
+var TIMER_MAX_AGE_MS = 3e5;
+setInterval(() => {
+  const now = Date.now();
+  for (const [id, timer] of timers.entries()) {
+    if (now - timer.start > TIMER_MAX_AGE_MS) {
+      timers.delete(id);
+    }
+  }
+}, TIMER_MAX_AGE_MS).unref();
+var startupTime = Date.now();
+function formatDuration(ms) {
+  if (ms < 1e3) return `${ms}ms`;
+  if (ms < 6e4) return `${(ms / 1e3).toFixed(1)}s`;
+  const minutes = Math.floor(ms / 6e4);
+  const seconds = (ms % 6e4 / 1e3).toFixed(0);
+  return `${minutes}m ${seconds}s`;
+}
+function createLogger(tag) {
+  return {
+    debug: (msg, data) => logManager.debug(tag, msg, data),
+    info: (msg, data) => logManager.info(tag, msg, data),
+    success: (msg, data) => logManager.success(tag, msg, data),
+    warn: (msg, data) => logManager.warn(tag, msg, data),
+    error: (msg, data) => logManager.error(tag, msg, data),
+    /**
+     * Print a phase banner for clear workflow separation
+     */
+    phase: (phaseName) => logManager.phase(tag, phaseName),
+    /**
+     * Start a timed operation
+     * @returns {string} Timer ID
+     */
+    startTimer: (label) => {
+      const id = `${tag}:${label}:${Date.now()}`;
+      timers.set(id, { label, start: Date.now() });
+      return id;
+    },
+    /**
+     * End a timed operation and log the result
+     */
+    endTimer: (id, message) => {
+      const timer = timers.get(id);
+      if (!timer) return 0;
+      const duration = Date.now() - timer.start;
+      timers.delete(id);
+      logManager.info(tag, `${message || timer.label} (${formatDuration(duration)})`);
+      return duration;
+    },
+    /**
+     * Log with timing in one call
+     */
+    timed: async (label, fn) => {
+      const start = Date.now();
+      try {
+        const result = await fn();
+        const duration = Date.now() - start;
+        logManager.info(tag, `${label} (${formatDuration(duration)})`);
+        return result;
+      } catch (error) {
+        const duration = Date.now() - start;
+        logManager.error(tag, `${label} failed (${formatDuration(duration)}): ${error.message}`);
+        throw error;
+      }
+    },
+    /**
+     * Log with inline duration
+     */
+    withTime: (msg, durationMs) => {
+      logManager.info(tag, `${msg} (${formatDuration(durationMs)})`);
+    }
+  };
+}
+var ProgressBar = class {
+  constructor(tag, options = {}) {
+    this.tag = tag;
+    this.debounceMs = options.debounceMs || 500;
+    this.barWidth = options.barWidth || 20;
+    this.startTime = Date.now();
+    this.lastUpdate = 0;
+    this.pendingUpdate = null;
+    this.isComplete = false;
+    this.isStarted = false;
+    this.currentFile = "";
+    this.filesProcessed = 0;
+    this.totalFiles = 0;
+    this.chunksProcessed = 0;
+    this.totalChunks = 0;
+  }
+  /**
+   * Start the progress bar (force initial render)
+   */
+  start(state) {
+    this.update(state);
+    this.isStarted = true;
+    logManager.registerProgressBar(this);
+    this.render();
+  }
+  /**
+   * Update progress (debounced)
+   */
+  update(state) {
+    if (state.currentFile !== void 0) this.currentFile = state.currentFile;
+    if (state.filesProcessed !== void 0) this.filesProcessed = state.filesProcessed;
+    if (state.totalFiles !== void 0) this.totalFiles = state.totalFiles;
+    if (state.chunksProcessed !== void 0) this.chunksProcessed = state.chunksProcessed;
+    if (state.totalChunks !== void 0) this.totalChunks = state.totalChunks;
+    if (!this.isStarted) return;
+    const now = Date.now();
+    if (now - this.lastUpdate < this.debounceMs) {
+      if (!this.pendingUpdate) {
+        this.pendingUpdate = setTimeout(() => {
+          this.pendingUpdate = null;
+          this.render();
+        }, this.debounceMs);
+      }
+      return;
+    }
+    this.render();
+  }
+  /**
+   * Increment files and optionally chunks (for tight loops)
+   */
+  tick(fileName, addedChunks = 0) {
+    this.filesProcessed++;
+    this.chunksProcessed += addedChunks;
+    if (fileName) this.currentFile = fileName;
+    this.update({});
+  }
+  /**
+   * Render progress bar to stderr
+   */
+  render() {
+    if (this.isComplete) return;
+    this.lastUpdate = Date.now();
+    const elapsed = Date.now() - this.startTime;
+    const filePercent = this.totalFiles > 0 ? Math.round(this.filesProcessed / this.totalFiles * 100) : 0;
+    const filled = Math.min(this.barWidth, Math.round(filePercent / 100 * this.barWidth));
+    const empty = this.barWidth - filled;
+    const bar = "#".repeat(filled) + "-".repeat(empty);
+    const chunksPerSec = elapsed > 0 ? (this.chunksProcessed / (elapsed / 1e3)).toFixed(1) : 0;
+    const elapsedSec = (elapsed / 1e3).toFixed(1);
+    let rightText;
+    if (filePercent >= 100) {
+      rightText = `${elapsedSec}s`;
+    } else {
+      const maxFileLen = 25;
+      rightText = this.currentFile.length > maxFileLen ? "..." + this.currentFile.slice(-maxFileLen + 3) : this.currentFile;
+    }
+    const status = `[${this.tag}] [${bar}] ${filePercent}% | Files: ${this.filesProcessed}/${this.totalFiles} | Chunks: ${this.chunksProcessed}/${this.totalChunks} | ${chunksPerSec} c/s | ${rightText}`;
+    process.stderr.write(`\r\x1B[K${status}`);
+  }
+  /**
+   * Complete progress and print final summary
+   */
+  complete(summary) {
+    if (this.pendingUpdate) {
+      clearTimeout(this.pendingUpdate);
+      this.pendingUpdate = null;
+    }
+    this.isComplete = true;
+    logManager.unregisterProgressBar(this);
+    const elapsed = Date.now() - this.startTime;
+    process.stderr.write("\n");
+    const msg = summary || `Complete: ${this.chunksProcessed} chunks from ${this.filesProcessed} files`;
+    logManager.info(this.tag, `${msg} (${formatDuration(elapsed)})`);
+  }
+  /**
+   * Cancel progress (on error)
+   */
+  cancel(reason) {
+    if (this.pendingUpdate) {
+      clearTimeout(this.pendingUpdate);
+      this.pendingUpdate = null;
+    }
+    this.isComplete = true;
+    logManager.unregisterProgressBar(this);
+    process.stderr.write("\r\x1B[K");
+    logManager.error(this.tag, reason || "Cancelled");
+  }
+};
+function setLogLevel(level) {
+  if (typeof level === "string") {
+    const parsed = LogLevel[level.toUpperCase()];
+    if (parsed !== void 0) {
+      logManager.setLevel(parsed);
+    } else {
+      logManager.setLevel(LogLevel.INFO);
+    }
+  } else {
+    logManager.setLevel(level);
+  }
+}
+function initLogging(config3) {
+  if (config3?.logLevel) {
+    setLogLevel(config3.logLevel);
+  } else if (config3?.verbose) {
+    setLogLevel(LogLevel.DEBUG);
+  }
+}
+function getElapsed() {
+  return formatDuration(Date.now() - startupTime);
+}
+var serverLog = createLogger("Server");
+var configLog = createLogger("Config");
+var indexerLog = createLogger("Indexer");
+var searchLog = createLogger("Search");
+var cacheLog = createLogger("Cache");
+var embeddingLog = createLogger("Embedding");
+var gpuLog = createLogger("GPU");
+var detectorLog = createLogger("Detector");
 
-\`\`\``+A.extname(n.file).slice(1)+`
-`+n.content+"\n```\n"}).join(`
-`),s}};import Ue from"fs/promises";import Fs from"path";var Ce=class{constructor(e,t,s,n){this.cache=t,this.config=s,this.indexer=n,this.isClearing=!1}async execute(){if(this.indexer&&this.indexer.isIndexing)throw new Error("Cannot clear cache while indexing is in progress. Please wait for indexing to complete.");if(this.cache.isSaving)throw new Error("Cannot clear cache while cache is being saved. Please try again in a moment.");if(this.isClearing)throw new Error("Cache clear operation already in progress. Please wait for it to complete.");this.isClearing=!0;try{let e=await this.cleanupOptimizedModels();return await this.cache.clear(),{success:!0,message:e>0?`Cache cleared successfully (including ${e} optimized model file(s)). Next indexing will be a full rebuild.`:"Cache cleared successfully. Next indexing will be a full rebuild.",cacheDirectory:this.config.cacheDirectory,deletedOptimizedModels:e}}finally{this.isClearing=!1}}async cleanupOptimizedModels(){let e=this.config.cacheDirectory,t=0;try{await Ue.access(e);let s=await Ue.readdir(e);for(let n of s)if(n.startsWith("model_optimized_")&&n.endsWith(".onnx")){let i=Fs.join(e,n);try{await Ue.unlink(i),t++,m&&m.info(`Deleted optimized model: ${n}`)}catch(o){m&&m.warn(`Failed to delete optimized model ${n}: ${o.message}`)}}}catch(s){s.code!=="ENOENT"&&m&&m.warn(`Error accessing cache directory for optimized model cleanup: ${s.message}`)}return t}};import qe from"path";var Te=class{constructor(e,t){this.cache=e,this.config=t}getStats(){let e=this.cache.getVectorStore(),t=this.cache.fileHashes,s=new Map,n=new Map;for(let c of e){let u=qe.basename(c.file);s.set(c.file,(s.get(c.file)||0)+1);let p=qe.extname(c.file).slice(1)||"no-ext";n.set(p,(n.get(p)||0)+1)}let i=Array.from(s.entries()).sort((c,u)=>u[1]-c[1]).slice(0,10).map(([c,u])=>({file:qe.relative(this.config.searchDirectory,c),chunks:u})),o=Array.from(n.entries()).sort((c,u)=>u[1]-c[1]).map(([c,u])=>({ext:c,chunks:u})),r=e[0]?.vector?.length||768,h=(e.length*r*4/1024/1024).toFixed(2);return{totalChunks:e.length,totalFiles:s.size,indexedFilesCount:t.size,vectorDimensions:r,estimatedMemoryMB:h,topFiles:i,extensions:o,config:{embeddingModel:this.config.embeddingModel,device:this.config.device,maxResults:this.config.maxResults,semanticWeight:this.config.semanticWeight,exactMatchBoost:this.config.exactMatchBoost}}}formatStats(e){let t=`# Codebase Index Statistics
+// src/project/detector.js
+var COMPILED_WILDCARD_PATTERNS = /* @__PURE__ */ new Map();
+for (const pattern of Object.keys(FILE_TYPE_MAP)) {
+  if (pattern.includes("*")) {
+    COMPILED_WILDCARD_PATTERNS.set(pattern, new RegExp("^" + pattern.replace("*", ".*") + "$"));
+  }
+}
+var ProjectDetector = class {
+  constructor(searchDirectory) {
+    this.searchDirectory = searchDirectory;
+    this.detectedTypes = /* @__PURE__ */ new Set();
+  }
+  async detectProjectTypes() {
+    const markerFiles = Object.keys(FILE_TYPE_MAP);
+    for (const marker of markerFiles) {
+      if (marker.includes("*")) {
+        await this.detectWithWildcard(marker);
+      } else {
+        await this.detectExactFile(marker);
+      }
+    }
+    return Array.from(this.detectedTypes);
+  }
+  async detectExactFile(markerFile) {
+    const markerPath = path.join(this.searchDirectory, markerFile);
+    try {
+      await fs.access(markerPath);
+      const projectType = FILE_TYPE_MAP[markerFile];
+      this.detectedTypes.add(projectType);
+      detectorLog.debug(`Detected ${projectType} (${markerFile})`);
+    } catch {
+    }
+  }
+  async detectWithWildcard(pattern) {
+    try {
+      const files = await fs.readdir(this.searchDirectory);
+      const regex = COMPILED_WILDCARD_PATTERNS.get(pattern);
+      for (const file of files) {
+        if (regex.test(file)) {
+          const projectType = FILE_TYPE_MAP[pattern];
+          this.detectedTypes.add(projectType);
+          detectorLog.debug(`Detected ${projectType} (${file})`);
+          break;
+        }
+      }
+    } catch {
+    }
+  }
+  getSmartIgnorePatterns() {
+    const patterns = [...IGNORE_PATTERNS.common];
+    for (const type of this.detectedTypes) {
+      if (IGNORE_PATTERNS[type]) {
+        patterns.push(...IGNORE_PATTERNS[type]);
+      }
+    }
+    return [...new Set(patterns)];
+  }
+  getSummary() {
+    return {
+      detectedTypes: Array.from(this.detectedTypes),
+      patternCount: this.getSmartIgnorePatterns().length
+    };
+  }
+};
 
-`;t+=`## Overview
-`,t+=`| Metric | Value |
-`,t+=`|--------|-------|
-`,t+=`| Total Chunks | ${e.totalChunks.toLocaleString()} |
-`,t+=`| Total Files | ${e.totalFiles.toLocaleString()} |
-`,t+=`| Vector Dimensions | ${e.vectorDimensions} |
-`,t+=`| Estimated Memory | ${e.estimatedMemoryMB} MB |
+// src/core/config.js
+var DEFAULT_CONFIG = {
+  searchDirectory: ".",
+  fileExtensions: [
+    // JavaScript/TypeScript
+    "js",
+    "ts",
+    "jsx",
+    "tsx",
+    "mjs",
+    "cjs",
+    // Styles
+    "css",
+    "scss",
+    "sass",
+    "less",
+    "styl",
+    // Markup
+    "html",
+    "htm",
+    "xml",
+    "svg",
+    // Python
+    "py",
+    "pyw",
+    "pyx",
+    // Java/Kotlin/Scala
+    "java",
+    "kt",
+    "kts",
+    "scala",
+    // C/C++
+    "c",
+    "cpp",
+    "cc",
+    "cxx",
+    "h",
+    "hpp",
+    "hxx",
+    // C#
+    "cs",
+    "csx",
+    // Go
+    "go",
+    // Rust
+    "rs",
+    // Ruby
+    "rb",
+    "rake",
+    // PHP
+    "php",
+    "phtml",
+    // Swift
+    "swift",
+    // Shell scripts
+    "sh",
+    "bash",
+    "zsh",
+    "fish",
+    // Config & Data
+    "json",
+    "yaml",
+    "yml",
+    "toml",
+    "ini",
+    "env",
+    // Documentation
+    "md",
+    "mdx",
+    "txt",
+    "rst",
+    // Database
+    "sql",
+    // Other
+    "r",
+    "R",
+    "lua",
+    "vim",
+    "pl",
+    "pm"
+  ],
+  excludePatterns: [
+    // Gitignore-style patterns (no need for ** prefix/suffix)
+    "node_modules/",
+    "dist/",
+    "build/",
+    ".git/",
+    "coverage/",
+    ".next/",
+    "target/",
+    "vendor/",
+    ".workspace-semantic-index-cache/"
+  ],
+  fileProcessingBatchSize: 100,
+  // Batch size for file processing (renamed from batchSize for clarity)
+  maxFileSize: 1048576,
+  // 1MB - skip files larger than this
+  maxResults: 5,
+  enableCache: true,
+  cacheDirectory: "./.workspace-semantic-index-cache",
+  watchFiles: false,
+  verbose: false,
+  workerThreads: 1,
+  // Number of worker processes (1 recommended with ONNX threading)
+  numThreads: 0,
+  // ONNX intra-op threads: 0 = auto (all cores), or set specific number
+  embeddingModel: "Xenova/all-MiniLM-L6-v2",
+  semanticWeight: 0.7,
+  exactMatchBoost: 1.5,
+  smartIndexing: true,
+  device: "auto",
+  // "auto", "dml", "cpu"
+  dtype: "fp32",
+  // "fp32", "fp16", "q8", "q4" - GPU precision
+  embeddingBatchSize: 32,
+  // Batch size for GPU embedding (1 = sequential, 32 = optimal for most GPUs)
+  embeddingDimension: null
+  // null = use model's full dimension, or set to 256, 384, 512, etc. (Matryoshka)
+};
+var config = { ...DEFAULT_CONFIG };
+async function loadConfig(workspaceDir2 = null) {
+  try {
+    let baseDir;
+    let configPath;
+    if (workspaceDir2) {
+      baseDir = path2.resolve(workspaceDir2);
+      configPath = path2.join(baseDir, "config.json");
+      configLog.info(`Workspace mode: ${baseDir}`);
+    } else {
+      baseDir = process.cwd();
+      configPath = path2.join(baseDir, "config.json");
+    }
+    let userConfig = {};
+    try {
+      const configData = await fs2.readFile(configPath, "utf-8");
+      userConfig = JSON.parse(configData);
+    } catch (configError) {
+      if (workspaceDir2) {
+        configLog.info(`No config.json in workspace, using defaults`);
+      } else {
+        configLog.info(`No config.json found: ${configError.message}`);
+      }
+    }
+    config = { ...DEFAULT_CONFIG, ...userConfig };
+    if (workspaceDir2) {
+      config.searchDirectory = baseDir;
+      config.cacheDirectory = path2.join(baseDir, ".workspace-semantic-index-cache");
+    } else {
+      config.searchDirectory = path2.resolve(baseDir, config.searchDirectory);
+      config.cacheDirectory = path2.resolve(baseDir, config.cacheDirectory);
+    }
+    if (config.smartIndexing !== false) {
+      const detector = new ProjectDetector(config.searchDirectory);
+      const detectedTypes = await detector.detectProjectTypes();
+      if (detectedTypes.length > 0) {
+        const smartPatterns = detector.getSmartIgnorePatterns();
+        const userPatterns = userConfig.excludePatterns || [];
+        config.excludePatterns = [
+          ...smartPatterns,
+          ...userPatterns
+        ];
+        configLog.info(`Smart indexing: ${detectedTypes.join(", ")}`);
+        configLog.info(`Applied ${smartPatterns.length} smart ignore patterns`);
+      } else {
+        configLog.info("No project markers detected, using default patterns");
+      }
+    }
+    configLog.info("Loaded configuration from config.json");
+  } catch (error) {
+    configLog.warn("Using default configuration (config.json not found or invalid)");
+    configLog.info(`Error: ${error.message}`);
+  }
+  if (process.env.SMART_CODING_VERBOSE !== void 0) {
+    const value = process.env.SMART_CODING_VERBOSE;
+    if (value === "true" || value === "false") {
+      config.verbose = value === "true";
+    }
+  }
+  if (process.env.SMART_CODING_BATCH_SIZE !== void 0) {
+    const value = parseInt(process.env.SMART_CODING_BATCH_SIZE, 10);
+    if (!isNaN(value) && value > 0 && value <= 1e3) {
+      config.batchSize = value;
+    } else {
+      configLog.info(`Invalid SMART_CODING_BATCH_SIZE: ${process.env.SMART_CODING_BATCH_SIZE}, using default`);
+    }
+  }
+  if (process.env.SMART_CODING_MAX_FILE_SIZE !== void 0) {
+    const value = parseInt(process.env.SMART_CODING_MAX_FILE_SIZE, 10);
+    if (!isNaN(value) && value > 0) {
+      config.maxFileSize = value;
+    } else {
+      configLog.info(`Invalid SMART_CODING_MAX_FILE_SIZE: ${process.env.SMART_CODING_MAX_FILE_SIZE}, using default`);
+    }
+  }
+  if (process.env.SMART_CODING_MAX_RESULTS !== void 0) {
+    const value = parseInt(process.env.SMART_CODING_MAX_RESULTS, 10);
+    if (!isNaN(value) && value > 0 && value <= 100) {
+      config.maxResults = value;
+    } else {
+      configLog.info(`Invalid SMART_CODING_MAX_RESULTS: ${process.env.SMART_CODING_MAX_RESULTS}, using default`);
+    }
+  }
+  if (process.env.SMART_CODING_SMART_INDEXING !== void 0) {
+    const value = process.env.SMART_CODING_SMART_INDEXING;
+    if (value === "true" || value === "false") {
+      config.smartIndexing = value === "true";
+    }
+  }
+  if (process.env.SMART_CODING_WATCH_FILES !== void 0) {
+    const value = process.env.SMART_CODING_WATCH_FILES;
+    if (value === "true" || value === "false") {
+      config.watchFiles = value === "true";
+    }
+  }
+  if (process.env.SMART_CODING_SEMANTIC_WEIGHT !== void 0) {
+    const value = parseFloat(process.env.SMART_CODING_SEMANTIC_WEIGHT);
+    if (!isNaN(value) && value >= 0 && value <= 1) {
+      config.semanticWeight = value;
+    } else {
+      configLog.info(`Invalid SMART_CODING_SEMANTIC_WEIGHT: ${process.env.SMART_CODING_SEMANTIC_WEIGHT}, using default (must be 0-1)`);
+    }
+  }
+  if (process.env.SMART_CODING_EXACT_MATCH_BOOST !== void 0) {
+    const value = parseFloat(process.env.SMART_CODING_EXACT_MATCH_BOOST);
+    if (!isNaN(value) && value >= 0) {
+      config.exactMatchBoost = value;
+    } else {
+      configLog.info(`Invalid SMART_CODING_EXACT_MATCH_BOOST: ${process.env.SMART_CODING_EXACT_MATCH_BOOST}, using default`);
+    }
+  }
+  if (process.env.SMART_CODING_EMBEDDING_MODEL !== void 0) {
+    const value = process.env.SMART_CODING_EMBEDDING_MODEL.trim();
+    if (value.length > 0) {
+      config.embeddingModel = value;
+      configLog.info(`Using custom embedding model: ${value}`);
+    }
+  }
+  if (process.env.SMART_CODING_WORKER_THREADS !== void 0) {
+    const value = process.env.SMART_CODING_WORKER_THREADS.trim().toLowerCase();
+    if (value === "auto") {
+      config.workerThreads = "auto";
+    } else {
+      const numValue = parseInt(value, 10);
+      if (!isNaN(numValue) && numValue >= 1 && numValue <= 32) {
+        config.workerThreads = numValue;
+      } else {
+        configLog.info(`Invalid SMART_CODING_WORKER_THREADS: ${value}, using default (must be 'auto' or 1-32)`);
+      }
+    }
+  }
+  return Object.freeze(config);
+}
 
-`,t+=`## File Types
-`,t+=`| Extension | Chunks |
-`,t+=`|-----------|--------|
-`;for(let{ext:s,chunks:n}of e.extensions.slice(0,10))t+=`| .${s} | ${n.toLocaleString()} |
-`;t+=`
-`,t+=`## Largest Files (by chunks)
-`,t+=`| File | Chunks |
-`,t+=`|------|--------|
-`;for(let{file:s,chunks:n}of e.topFiles)t+=`| \`${s}\` | ${n} |
-`;return t+=`
-`,t+=`## Configuration
-`,t+=`| Setting | Value |
-`,t+=`|---------|-------|
-`,t+=`| Model | ${e.config.embeddingModel} |
-`,t+=`| Device | ${e.config.device} |
-`,t+=`| Max Results | ${e.config.maxResults} |
-`,t+=`| Semantic Weight | ${e.config.semanticWeight} |
-`,t+=`| Exact Match Boost | ${e.config.exactMatchBoost}x |
-`,t}};import Xe from"path";var Me=class{constructor(e,t){this.cache=e,this.config=t,this.symbolIndex=null,this.lastBuildSize=0}buildSymbolIndex(){let e=this.cache.getVectorStore();if(!(this.symbolIndex&&e.length===this.lastBuildSize)){this.symbolIndex=new Map;for(let t=0;t<e.length;t++){let s=e[t],n=Xe.extname(s.file).slice(1),i=this.getPatternsForExt(n);for(let o of i){o.lastIndex=0;let r;for(;(r=o.exec(s.content))!==null;){let l=r[1];if(!l||l.length<2)continue;let h=l.toLowerCase();this.symbolIndex.has(h)||this.symbolIndex.set(h,[]);let c=this.symbolIndex.get(h);c.some(p=>p.file===s.file&&p.startLine===s.startLine)||c.push({name:l,file:s.file,startLine:s.startLine,endLine:s.endLine,content:s.content,chunkIndex:t})}}}this.lastBuildSize=e.length}}getPatternsForExt(e){return We(e)}search(e,t=10){this.buildSymbolIndex();let s=e.toLowerCase(),n=U(e).split(/\s+/).filter(o=>o.length>1),i=[];for(let[o,r]of this.symbolIndex){if(o===s){for(let c of r)i.push({...c,matchType:"exact",score:1});continue}if(o.startsWith(s)){for(let c of r)i.push({...c,matchType:"prefix",score:.8});continue}if(o.includes(s)){for(let c of r)i.push({...c,matchType:"contains",score:.6});continue}let l=U(o).split(/\s+/),h=n.filter(c=>l.some(u=>u.includes(c)||c.includes(u)));if(h.length>0){let c=.4*(h.length/n.length);for(let u of r)i.push({...u,matchType:"partial",score:c})}}return i.sort((o,r)=>r.score!==o.score?r.score-o.score:o.name.length-r.name.length),i.slice(0,t)}formatResults(e){return e.length===0?"No symbols found matching your query.":e.map((t,s)=>{let n=Xe.relative(this.config.searchDirectory,t.file),i=t.matchType==="exact"?"\u2713 exact":t.matchType==="prefix"?"~ prefix":t.matchType==="contains"?"\u2283 contains":"\u2202 partial";return`## ${t.name} (${i})
-**File:** \`${n}\`
-**Lines:** ${t.startLine}-${t.endLine}
+// src/embedding/detector.js
+async function isDmlAvailable() {
+  try {
+    if (process.platform !== "win32") {
+      return false;
+    }
+    await import("@huggingface/transformers");
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function detectBestDevice() {
+  if (await isDmlAvailable()) {
+    gpuLog.info("DirectML detected - using Windows GPU acceleration");
+    return "dml";
+  }
+  gpuLog.info("Using CPU");
+  return "cpu";
+}
+function validateDevice(device) {
+  const validDevices = ["auto", "dml", "cpu"];
+  const normalized = String(device).toLowerCase().trim();
+  if (normalized === "webgpu" || normalized === "cuda") {
+    gpuLog.warn(`"${normalized}" not supported in Node.js, using "dml" for Windows GPU`);
+    return "dml";
+  }
+  if (validDevices.includes(normalized)) {
+    return normalized;
+  }
+  gpuLog.warn(`Invalid device "${device}", falling back to "auto"`);
+  return "auto";
+}
+async function resolveDevice(configuredDevice) {
+  const device = validateDevice(configuredDevice);
+  if (device === "auto") {
+    return await detectBestDevice();
+  }
+  return device;
+}
+function isWorkerCompatible(device) {
+  return device === "cpu";
+}
 
-\`\`\``+Xe.extname(t.file).slice(1)+`
-`+t.content+"\n```\n"}).join(`
-`)}};process.env.ORT_LOGGING_LEVEL="ERROR";var zs=Ns(import.meta.url),js=zs("../package.json"),_t=!1,Ve=!1,$t=null;function xr(){return{complete:Ve,error:$t}}async function Et(a){if(!_t){_t=!0,T.info(`Received ${a}, shutting down gracefully...`);try{I?.watcher&&(await I.watcher.unsubscribe(),I.watcher=null,T.info("File watcher stopped")),I&&I.terminateWorkers(),L&&await L.flushPendingSave?.(),T.info("Cleanup complete")}catch(e){T.error(`Error during shutdown: ${e.message}`)}process.exit(0)}}process.on("SIGTERM",()=>Et("SIGTERM"));process.on("SIGINT",()=>Et("SIGINT"));var $e=process.argv.slice(2),_e=$e.findIndex(a=>a.startsWith("--workspace")),se=null;if(_e!==-1){let a=$e[_e],e=null;a.includes("=")?e=a.split("=")[1]:_e+1<$e.length&&(e=$e[_e+1]),e&&e.includes("${")?(T.warn(`IDE variable not expanded: ${e}, using cwd`),se=process.cwd()):e&&(se=e),se&&T.info(`Workspace: ${se}`)}var te=null,L=null,I=null,Ze=null,Dt=null,It=null,Qe=null,M=null,q=new Ps({name:"smart-semantic-search-mcp",version:js.version});async function Ws(){let a=Date.now();M=await lt(se),it(M);try{await As.access(M.searchDirectory)}catch{T.error(`Search directory does not exist: ${M.searchDirectory}`),process.exit(1)}let e=Date.now();T.info("Loading embedding model..."),te=await gt(M),T.withTime(`Model ready: ${te.getDescription()}`,Date.now()-e),L=new de(M),await L.load(),I=new be(te,L,M,null),Ze=new ke(te,L,M),Dt=new Ce(te,L,M,I),It=new Te(L,M),Qe=new Me(L,M),Os(),T.withTime("Initialization complete",Date.now()-a),I.indexAll().then(()=>{Ve=!0,M.watchFiles&&I.setupFileWatcher()}).catch(t=>{Ve=!0,$t=t,T.error(`Background indexing failed: ${t.message}`)})}function Os(){q.registerTool("smart_search",{title:"Semantic Search",description:`AI-powered hybrid code search combining semantic understanding with keyword matching.
+// src/embedding/cpu-processor.js
+import os from "os";
+
+// src/utils/vector-math.js
+var log = createLogger("VectorMath");
+var simsimd = null;
+var simdAvailable = false;
+function ensureFloat32Array(vec) {
+  if (vec instanceof Float32Array) return vec;
+  return new Float32Array(vec);
+}
+function cosineSimilarity(a, b) {
+  if (simdAvailable && simsimd) {
+    const arrA = ensureFloat32Array(a);
+    const arrB = ensureFloat32Array(b);
+    const distance = simsimd.cosine(arrA, arrB);
+    return 1 - distance;
+  }
+  const len = a.length;
+  let dot = 0, normA = 0, normB = 0;
+  const len4 = len - len % 4;
+  let i = 0;
+  for (; i < len4; i += 4) {
+    const a0 = a[i], a1 = a[i + 1], a2 = a[i + 2], a3 = a[i + 3];
+    const b0 = b[i], b1 = b[i + 1], b2 = b[i + 2], b3 = b[i + 3];
+    dot += a0 * b0 + a1 * b1 + a2 * b2 + a3 * b3;
+    normA += a0 * a0 + a1 * a1 + a2 * a2 + a3 * a3;
+    normB += b0 * b0 + b1 * b1 + b2 * b2 + b3 * b3;
+  }
+  for (; i < len; i++) {
+    dot += a[i] * b[i];
+    normA += a[i] * a[i];
+    normB += b[i] * b[i];
+  }
+  const denom = Math.sqrt(normA) * Math.sqrt(normB);
+  return denom > 0 ? dot / denom : 0;
+}
+function computeVectorNorm(vector) {
+  let sum = 0;
+  const len = vector.length;
+  const len4 = len - len % 4;
+  let i = 0;
+  for (; i < len4; i += 4) {
+    const v0 = vector[i], v1 = vector[i + 1], v2 = vector[i + 2], v3 = vector[i + 3];
+    sum += v0 * v0 + v1 * v1 + v2 * v2 + v3 * v3;
+  }
+  for (; i < len; i++) {
+    sum += vector[i] * vector[i];
+  }
+  return Math.sqrt(sum);
+}
+function cosineSimilarityWithNorm(a, b, normA, normB) {
+  const len = a.length;
+  let dot = 0;
+  const len4 = len - len % 4;
+  let i = 0;
+  for (; i < len4; i += 4) {
+    dot += a[i] * b[i] + a[i + 1] * b[i + 1] + a[i + 2] * b[i + 2] + a[i + 3] * b[i + 3];
+  }
+  for (; i < len; i++) {
+    dot += a[i] * b[i];
+  }
+  return dot / (normA * normB);
+}
+
+// src/embedding/processor.js
+var EmbeddingProcessor = class _EmbeddingProcessor {
+  constructor(config3) {
+    if (new.target === _EmbeddingProcessor) {
+      throw new Error("EmbeddingProcessor is abstract and cannot be instantiated directly");
+    }
+    this.config = null;
+    this.embedder = null;
+    this.initialized = false;
+    this.config = config3;
+  }
+  // ============ Template Method: Initialize ============
+  /**
+   * Initialize the embedding model (Template Method)
+   * Calls subclass hooks for device-specific configuration
+   * @returns {Promise<void>}
+   */
+  async initialize() {
+    const { pipeline: pipeline2, env } = await import("@huggingface/transformers");
+    env.logLevel = "error";
+    this.configureEnvironment(env);
+    const pipelineOptions = await this.getPipelineOptions();
+    this.embedder = await pipeline2(
+      "feature-extraction",
+      this.config.embeddingModel,
+      pipelineOptions
+    );
+    this.initialized = true;
+    embeddingLog.info(`[${this.getProcessorName()}] Initialized: ${this.getDescription()}`);
+  }
+  // ============ Shared Implementations ============
+  /**
+   * Embed a single text (shared implementation)
+   * @param {string} text
+   * @returns {Promise<{vector: Float32Array, norm: number}>}
+   */
+  async embedSingle(text) {
+    if (!this.initialized) throw new Error("Processor not initialized");
+    const output = await this.embedder(text, { pooling: "mean", normalize: true });
+    let vector = new Float32Array(output.data);
+    if (this.config.embeddingDimension) {
+      vector = this.truncateEmbedding(vector, this.config.embeddingDimension);
+    }
+    const norm = this.computeNorm(vector);
+    return { vector, norm };
+  }
+  /**
+   * Warm up the model (wrapper with guard check)
+   * Delegates to subclass performWarmup() for device-specific strategy
+   * @returns {Promise<void>}
+   */
+  async warmup() {
+    if (!this.initialized) throw new Error("Processor not initialized");
+    await this.performWarmup();
+  }
+  /**
+   * Clean up resources (shared implementation)
+   * @returns {Promise<void>}
+   */
+  async dispose() {
+    if (this.embedder?.dispose) {
+      try {
+        await this.embedder.dispose();
+      } catch {
+      }
+    }
+    this.embedder = null;
+    this.initialized = false;
+    embeddingLog.info(`[${this.getProcessorName()}] Disposed`);
+  }
+  // ============ Helper Methods ============
+  /**
+   * Build a success result object for processChunks
+   * @param {object} chunk - Original chunk with file, startLine, endLine, text
+   * @param {Float32Array} vector - Embedding vector
+   * @param {number} norm - Pre-computed L2 norm
+   * @returns {object} Result object
+   */
+  buildSuccessResult(chunk, vector, norm) {
+    return {
+      file: chunk.file,
+      startLine: chunk.startLine,
+      endLine: chunk.endLine,
+      content: chunk.text,
+      vector,
+      norm,
+      success: true
+    };
+  }
+  /**
+   * Build an error result object for processChunks
+   * @param {object} chunk - Original chunk with file, startLine, endLine
+   * @param {Error} error - The error that occurred
+   * @returns {object} Result object
+   */
+  buildErrorResult(chunk, error) {
+    return {
+      file: chunk.file,
+      startLine: chunk.startLine,
+      endLine: chunk.endLine,
+      error: error.message,
+      success: false
+    };
+  }
+  /**
+   * Compute L2 norm of a vector (delegates to shared utils)
+   * @param {Float32Array} vector
+   * @returns {number}
+   */
+  computeNorm(vector) {
+    return computeVectorNorm(vector);
+  }
+  /**
+   * Truncate embedding to target dimension with re-normalization
+   * Required for Matryoshka embeddings to maintain quality
+   * 
+   * @param {Float32Array} vector - Full embedding vector
+   * @param {number} targetDim - Target dimension (must be <= vector.length)
+   * @returns {Float32Array} Truncated and normalized vector
+   */
+  truncateEmbedding(vector, targetDim) {
+    if (!targetDim || targetDim >= vector.length) {
+      return vector;
+    }
+    const truncated = vector.slice(0, targetDim);
+    let norm = 0;
+    for (let i = 0; i < truncated.length; i++) {
+      norm += truncated[i] * truncated[i];
+    }
+    norm = Math.sqrt(norm);
+    if (norm > 0) {
+      for (let i = 0; i < truncated.length; i++) {
+        truncated[i] /= norm;
+      }
+    }
+    return truncated;
+  }
+  // ============ Abstract Methods (must be implemented by subclasses) ============
+  /**
+   * Embed multiple texts
+   * @param {string[]} texts
+   * @returns {Promise<Array<{vector: Float32Array, norm: number}>>}
+   */
+  async embedBatch(texts) {
+    throw new Error("Method embedBatch() must be implemented");
+  }
+  /**
+   * Process chunks with optimal strategy for this processor
+   * @param {Array<{text: string, file: string, startLine: number, endLine: number}>} chunks
+   * @returns {Promise<Array<{file, startLine, endLine, content, vector, norm, success, error?}>>}
+   */
+  async processChunks(chunks) {
+    throw new Error("Method processChunks() must be implemented");
+  }
+  /**
+   * Whether this processor benefits from batching
+   * @returns {boolean}
+   */
+  supportsBatching() {
+    return false;
+  }
+  /**
+   * Get device description for logging
+   * @returns {string}
+   */
+  getDescription() {
+    return "Unknown processor";
+  }
+  /**
+   * Get processor name for log prefixes
+   * @returns {string}
+   */
+  getProcessorName() {
+    return "Processor";
+  }
+  /**
+   * Get the raw embedder function (for compatibility with existing code)
+   * @returns {Function}
+   */
+  getEmbedder() {
+    return this.embedder;
+  }
+  // ============ Protected Hooks (override in subclasses) ============
+  /**
+   * Configure environment before pipeline creation
+   * Override to set device-specific env options (e.g., ONNX threads, ORT_LOGGING_LEVEL)
+   * @param {object} env - The transformers environment object
+   */
+  configureEnvironment(env) {
+  }
+  /**
+   * Get pipeline options for this device
+   * Override to return device-specific options (e.g., device, dtype)
+   * @returns {object} Options to pass to pipeline()
+   */
+  getPipelineOptions() {
+    return {};
+  }
+  /**
+   * Perform device-specific warmup strategy
+   * Override to implement warmup (single call for CPU, batched for GPU)
+   * @returns {Promise<void>}
+   */
+  async performWarmup() {
+    await this.embedSingle("warmup");
+  }
+};
+
+// src/embedding/cpu-processor.js
+var CpuEmbeddingProcessor = class extends EmbeddingProcessor {
+  constructor(config3) {
+    super(config3);
+    this.resolvedThreads = null;
+    this.resolvedThreads = 0;
+  }
+  // ============ Protected Hooks ============
+  /**
+   * Configure ONNX threading for CPU
+   */
+  configureEnvironment(env) {
+    const numThreads = this.config.numThreads || 0;
+    this.resolvedThreads = numThreads === 0 ? os.cpus().length : numThreads;
+    if (env.backends?.onnx?.wasm) {
+      env.backends.onnx.wasm.numThreads = this.resolvedThreads;
+    }
+  }
+  /**
+   * CPU uses default pipeline options (no device specification)
+   * Pass dtype from config if specified to avoid TJS warnings
+   */
+  getPipelineOptions() {
+    const options = {};
+    if (this.config.dtype) {
+      options.dtype = this.config.dtype;
+    }
+    return options;
+  }
+  /**
+   * CPU warmup: single call is sufficient
+   */
+  async performWarmup() {
+    await this.embedSingle("warmup");
+  }
+  // ============ CPU-Specific Implementations ============
+  /**
+   * CPU batch embedding: no true batching benefit, loop sequentially
+   */
+  async embedBatch(texts) {
+    const results = [];
+    for (const text of texts) {
+      results.push(await this.embedSingle(text));
+    }
+    return results;
+  }
+  /**
+   * Process chunks sequentially (optimal for CPU)
+   */
+  async processChunks(chunks) {
+    const results = [];
+    for (const chunk of chunks) {
+      try {
+        const { vector, norm } = await this.embedSingle(chunk.text);
+        results.push(this.buildSuccessResult(chunk, vector, norm));
+      } catch (error) {
+        results.push(this.buildErrorResult(chunk, error));
+      }
+    }
+    return results;
+  }
+  // ============ Metadata ============
+  supportsBatching() {
+    return false;
+  }
+  getProcessorName() {
+    return "CPU Processor";
+  }
+  getDescription() {
+    return `ONNX WASM (${this.resolvedThreads} threads)`;
+  }
+};
+
+// src/utils/async-queue.js
+var AsyncBatchQueue = class {
+  /**
+   * @param {number} concurrency - Max operations in-flight simultaneously
+   */
+  constructor(concurrency = 2) {
+    this.concurrency = Math.max(1, concurrency);
+    this.queue = [];
+    this.running = 0;
+    this.results = /* @__PURE__ */ new Map();
+    this.highestIndex = -1;
+    this.allEnqueued = false;
+    this._flushResolver = null;
+  }
+  /**
+   * Enqueue an operation for execution
+   * Starts immediately if under concurrency limit
+   * 
+   * @param {Function} operation - Async function to execute
+   * @param {number} index - Index for result ordering
+   * @returns {Promise} Resolves when this operation completes
+   */
+  enqueue(operation, index) {
+    this.highestIndex = Math.max(this.highestIndex, index);
+    return new Promise((resolve, reject) => {
+      this.queue.push({ operation, index, resolve, reject });
+      this._tryRunNext();
+    });
+  }
+  /**
+   * Try to start the next queued operation if under concurrency limit
+   * @private
+   */
+  _tryRunNext() {
+    while (this.running < this.concurrency && this.queue.length > 0) {
+      const item = this.queue.shift();
+      if (!item) break;
+      this.running++;
+      gpuLog.debug(`Starting batch ${item.index + 1} (${this.running} in-flight)`);
+      this._executeOperation(item);
+    }
+  }
+  /**
+   * Execute a single operation and handle completion
+   * @private
+   * @param {QueuedOperation} item
+   */
+  async _executeOperation(item) {
+    const { operation, index, resolve, reject } = item;
+    try {
+      const result = await operation();
+      this.results.set(index, { result });
+      gpuLog.debug(`Completed batch ${index + 1}`);
+      resolve(result);
+    } catch (error) {
+      this.results.set(index, { error });
+      gpuLog.debug(`Batch ${index + 1} failed: ${error.message}`);
+      resolve(void 0);
+    } finally {
+      this.running--;
+      this._tryRunNext();
+      if (this.allEnqueued && this.running === 0 && this.queue.length === 0) {
+        this._notifyFlushComplete();
+      }
+    }
+  }
+  /**
+   * Notify that all queued operations have completed
+   * @private
+   */
+  _notifyFlushComplete() {
+    if (this._flushResolver) {
+      const resolver = this._flushResolver;
+      this._flushResolver = null;
+      resolver();
+    }
+  }
+  /**
+   * Collect results in order after all operations complete
+   * @private
+   */
+  _collectResults() {
+    const orderedResults = [];
+    const errors = /* @__PURE__ */ new Map();
+    for (let i = 0; i <= this.highestIndex; i++) {
+      const entry = this.results.get(i);
+      if (!entry) {
+        errors.set(i, new Error(`Missing result for batch ${i}`));
+        orderedResults.push(null);
+      } else if (entry.error) {
+        errors.set(i, entry.error);
+        orderedResults.push(null);
+      } else {
+        orderedResults.push(entry.result);
+      }
+    }
+    return { results: orderedResults, errors };
+  }
+  /**
+   * Mark that all operations have been enqueued and wait for completion
+   * Returns results in original index order
+   * 
+   * FIX P1.1: Uses promise-based completion instead of spin-wait polling
+   * 
+   * @returns {Promise<{results: any[], errors: Map<number, Error>}>}
+   */
+  async flush() {
+    this.allEnqueued = true;
+    if (this.running === 0 && this.queue.length === 0) {
+      return this._collectResults();
+    }
+    await new Promise((resolve) => {
+      this._flushResolver = resolve;
+    });
+    return this._collectResults();
+  }
+  /**
+   * Enqueue all operations and flush in one call
+   * Convenience method for simpler usage pattern
+   * 
+   * @param {Function[]} operations - Array of async operations
+   * @returns {Promise<{results: any[], errors: Map<number, Error>}>}
+   */
+  async processAll(operations) {
+    const enqueuePromises = operations.map(
+      (op, index) => this.enqueue(op, index)
+    );
+    return this.flush();
+  }
+};
+
+// src/embedding/gpu-processor.js
+import path3 from "path";
+import fs3 from "fs/promises";
+var GpuEmbeddingProcessor = class extends EmbeddingProcessor {
+  constructor(config3) {
+    super(config3);
+    this.device = null;
+    this.deviceId = null;
+    this.dtype = null;
+    this.batchSize = null;
+    this.batchConcurrency = null;
+    this.device = config3.device || "dml";
+    this.deviceId = config3.gpuId ?? 0;
+    this.dtype = config3.dtype || (this.device === "dml" ? "fp16" : "fp32");
+    this.batchSize = config3.embeddingBatchSize || 32;
+    this.batchConcurrency = config3.batchConcurrency || 3;
+    this._cacheDirectoryPromise = null;
+  }
+  /**
+   * Sanitize model name for filesystem safety.
+   * Removes or replaces characters that are invalid in filenames on Windows/Unix.
+   * @param {string} modelName - Raw model name (e.g., "Xenova/all-MiniLM-L6-v2")
+   * @returns {string} Filesystem-safe model name (e.g., "all-MiniLM-L6-v2")
+   */
+  _sanitizeModelName(modelName) {
+    if (!modelName) return "unknown";
+    const baseName = modelName.split("/").pop() || modelName;
+    return baseName.replace(/[\\/:*?"<>|]/g, "-");
+  }
+  /**
+   * Fix #4: Lazily ensure cache directory exists asynchronously.
+   * Returns the optimized model file path or null if directory creation fails.
+   * This replaces the sync fs.mkdirSync that blocked the event loop.
+   * @returns {Promise<string|null>}
+   */
+  async _ensureCacheDirectory() {
+    if (!this.config.cacheDirectory) return null;
+    if (!this._cacheDirectoryPromise) {
+      this._cacheDirectoryPromise = (async () => {
+        try {
+          await fs3.mkdir(this.config.cacheDirectory, { recursive: true });
+          const sanitizedModel = this._sanitizeModelName(this.config.embeddingModel);
+          return path3.join(
+            this.config.cacheDirectory,
+            `model_optimized_${sanitizedModel}_${this.device}_${this.dtype}.onnx`
+          );
+        } catch (err) {
+          return null;
+        }
+      })();
+    }
+    return this._cacheDirectoryPromise;
+  }
+  // ============ Protected Hooks ============
+  /**
+   * Configure environment for GPU (suppress ONNX runtime warnings)
+   */
+  configureEnvironment(env) {
+    process.env.ORT_LOGGING_LEVEL = "ERROR";
+  }
+  /**
+   * GPU pipeline options: device, device_id, dtype, session_options
+   * 
+   * Note: optimizedModelFilePath tells ONNX Runtime to save the optimized graph
+   * after graph optimization passes (fusion, constant folding, etc.).
+   * This saves ~200-500ms on subsequent loads by avoiding re-optimization.
+   * 
+   * Limitation: ONNX Runtime saves the optimized model but doesn't auto-load it.
+   * Transformers.js loads from HuggingFace cache, so the optimized model is
+   * primarily useful for debugging or manual loading scenarios.
+   * 
+   * Fix #4: Made async to avoid blocking event loop with sync fs operations.
+   * The optimizedModelFilePath is set asynchronously via _ensureCacheDirectory().
+   */
+  async getPipelineOptions() {
+    const sessionOptions = {
+      graphOptimizationLevel: "all",
+      executionMode: "sequential",
+      enableMemPattern: false
+    };
+    const optimizedModelPath = await this._ensureCacheDirectory();
+    if (optimizedModelPath) {
+      sessionOptions.optimizedModelFilePath = optimizedModelPath;
+    }
+    return {
+      device: this.device,
+      device_id: this.deviceId,
+      dtype: this.dtype,
+      session_options: sessionOptions
+    };
+  }
+  /**
+   * GPU warmup: multiple batched warmups for JIT compilation and thermal equilibrium
+   */
+  async performWarmup() {
+    const warmupTexts = [
+      // Short code
+      "function example() { return 1; }",
+      // Medium class
+      "export class Example extends Base {\n  constructor(config) {\n    super(config);\n    this.value = 0;\n  }\n}",
+      // Long handler (realistic)
+      "const handler = async (req, res) => {\n  const data = await fetch(req.url);\n  const json = await data.json();\n  res.status(200).json(json);\n};"
+    ];
+    for (const size of [1, 4, 16, 32]) {
+      const batch = [];
+      for (let i = 0; i < size; i++) {
+        batch.push(warmupTexts[i % warmupTexts.length]);
+      }
+      for (let round = 0; round < 3; round++) {
+        await this.embedBatch(batch);
+      }
+    }
+    await this.calibrateBatchSize();
+  }
+  /**
+   * Calibrates the optimal batch size by testing different sizes during warmup
+   * Only runs if batchSize is not explicitly set in config
+   */
+  async calibrateBatchSize() {
+    if (this.config.embeddingBatchSize) {
+      if (this.config.verbose) {
+        gpuLog.info(`[GPU] Using configured batch size: ${this.batchSize}`);
+      }
+      return;
+    }
+    const candidates = [16, 32, 64, 96, 128];
+    const testIterations = 3;
+    let bestSize = 32;
+    let bestThroughput = 0;
+    const testText = "function example() {\n  const data = {};\n  return data;\n}".repeat(10);
+    for (const size of candidates) {
+      const batch = Array(size).fill(testText);
+      let totalTime = 0;
+      try {
+        for (let i = 0; i < testIterations; i++) {
+          const start = performance.now();
+          await this.embedBatch(batch);
+          totalTime += performance.now() - start;
+        }
+        const avgTime = totalTime / testIterations;
+        const throughput = size / avgTime;
+        if (throughput > bestThroughput) {
+          bestThroughput = throughput;
+          bestSize = size;
+        }
+        if (this.config.verbose) {
+          gpuLog.info(`[GPU] Calibration: batch=${size}, avg=${avgTime.toFixed(1)}ms, throughput=${throughput.toFixed(3)}/ms`);
+        }
+      } catch (error) {
+        if (this.config.verbose) {
+          gpuLog.warn(`[GPU] Batch ${size} failed: ${error.message}`);
+        }
+        break;
+      }
+    }
+    this.batchSize = bestSize;
+    gpuLog.info(`[GPU] Calibrated optimal batch size: ${bestSize}`);
+  }
+  // ============ GPU-Specific Implementations ============
+  /**
+   * True batched inference - GPU processes all texts in parallel
+   */
+  async embedBatch(texts) {
+    if (!this.initialized) throw new Error("Processor not initialized");
+    if (texts.length === 0) return [];
+    if (texts.length === 1) return [await this.embedSingle(texts[0])];
+    const output = await this.embedder(texts, { pooling: "mean", normalize: true });
+    const embedDim = output.dims[1];
+    const targetDim = this.config.embeddingDimension;
+    const results = [];
+    for (let i = 0; i < texts.length; i++) {
+      const start = i * embedDim;
+      let vector = new Float32Array(output.data.slice(start, start + embedDim));
+      if (targetDim && targetDim < embedDim) {
+        vector = this.truncateEmbedding(vector, targetDim);
+      }
+      const norm = this.computeNorm(vector);
+      results.push({ vector, norm });
+    }
+    return results;
+  }
+  /**
+   * Process chunks in batches with async queue for overlapping execution
+   * Allows 2-3 batches in-flight simultaneously for 15-20% throughput improvement
+   */
+  async processChunks(chunks) {
+    const queue = new AsyncBatchQueue(this.batchConcurrency);
+    const totalBatches = Math.ceil(chunks.length / this.batchSize);
+    gpuLog.debug(`Processing ${chunks.length} chunks in ${totalBatches} batches (concurrency: ${this.batchConcurrency})`);
+    for (let i = 0; i < chunks.length; i += this.batchSize) {
+      const batch = chunks.slice(i, i + this.batchSize);
+      const batchIndex = Math.floor(i / this.batchSize);
+      queue.enqueue(async () => {
+        return this._processSingleBatch(batch, batchIndex + 1, totalBatches);
+      }, batchIndex);
+    }
+    const { results: batchResults, errors } = await queue.flush();
+    if (errors.size > 0) {
+      gpuLog.warn(`${errors.size} batch(es) had errors during processing`);
+    }
+    const results = [];
+    for (const batchResult of batchResults) {
+      if (batchResult) {
+        results.push(...batchResult);
+      }
+    }
+    return results;
+  }
+  /**
+   * Process a single batch - hot path without try-catch
+   * @private
+   */
+  async _processSingleBatchCore(batch, texts) {
+    const embeddings = await this.embedBatch(texts);
+    const results = [];
+    for (let j = 0; j < batch.length; j++) {
+      results.push(this.buildSuccessResult(batch[j], embeddings[j].vector, embeddings[j].norm));
+    }
+    return results;
+  }
+  /**
+   * Retry failed batch by processing chunks individually
+   * @private
+   */
+  async _processSingleBatchFallback(batch, batchNum, totalBatches, batchError) {
+    gpuLog.warn(`Batch ${batchNum}/${totalBatches} failed: ${batchError.message}, retrying individually`);
+    const results = [];
+    for (const chunk of batch) {
+      try {
+        const { vector, norm } = await this.embedSingle(chunk.text);
+        results.push(this.buildSuccessResult(chunk, vector, norm));
+      } catch (chunkError) {
+        results.push(this.buildErrorResult(chunk, chunkError));
+      }
+    }
+    return results;
+  }
+  /**
+   * Process a single batch with fallback for failed batches 
+   * @private
+   */
+  async _processSingleBatch(batch, batchNum, totalBatches) {
+    const texts = batch.map((c) => c.text);
+    try {
+      return await this._processSingleBatchCore(batch, texts);
+    } catch (batchError) {
+      return await this._processSingleBatchFallback(batch, batchNum, totalBatches, batchError);
+    }
+  }
+  // ============ Metadata ============
+  supportsBatching() {
+    return true;
+  }
+  getProcessorName() {
+    return "GPU Processor";
+  }
+  getDescription() {
+    return `${this.device.toUpperCase()} (id: ${this.deviceId}, dtype: ${this.dtype}, batch: ${this.batchSize}, concurrency: ${this.batchConcurrency})`;
+  }
+};
+
+// src/embedding/index.js
+async function createProcessor(config3) {
+  const device = await resolveDevice(config3.device || "auto");
+  const resolvedConfig = { ...config3, device };
+  embeddingLog.info(`Creating ${device === "cpu" ? "CPU" : "GPU"} processor...`);
+  let processor2;
+  if (device === "cpu") {
+    processor2 = new CpuEmbeddingProcessor(resolvedConfig);
+  } else {
+    processor2 = new GpuEmbeddingProcessor(resolvedConfig);
+  }
+  await processor2.initialize();
+  const warmupStart = Date.now();
+  await processor2.warmup();
+  embeddingLog.withTime("Warmup complete", Date.now() - warmupStart);
+  return processor2;
+}
+
+// src/core/cache.js
+import fs6 from "fs/promises";
+import path5 from "path";
+
+// src/core/wal-manager.js
+import fs4 from "fs/promises";
+import { encode, decode } from "@msgpack/msgpack";
+import { crc32 } from "zlib";
+var WAL_ENTRY_TYPES = {
+  ADD_EMBEDDING: 1,
+  DELETE_FILE: 2,
+  CHECKPOINT: 16
+};
+var WAL_COMPACT_SIZE_THRESHOLD = 10 * 1024 * 1024;
+var WAL_COMPACT_ENTRY_THRESHOLD = 1e3;
+var WalManager = class {
+  /**
+   * Creates a new WalManager instance.
+   * @param {string} walPath - Path to the WAL file
+   * @param {string} cacheDirectory - Path to the cache directory
+   */
+  constructor(walPath, cacheDirectory) {
+    this.walPath = walPath;
+    this.cacheDirectory = cacheDirectory;
+    this.walEntryCount = 0;
+    this.walSizeBytes = 0;
+    this.pendingWalWrites = [];
+    this.flushPromise = Promise.resolve();
+    this.isFlushing = false;
+    this.compactionPromise = null;
+    this.onCompactionNeeded = null;
+  }
+  /**
+   * Checks if compaction thresholds are exceeded.
+   * @returns {boolean} True if compaction is needed
+   */
+  needsCompaction() {
+    return this.walSizeBytes >= WAL_COMPACT_SIZE_THRESHOLD || this.walEntryCount >= WAL_COMPACT_ENTRY_THRESHOLD;
+  }
+  /**
+   * Appends an entry to the WAL file.
+   * Entry format: [type(1), keyLen(4), key, dataLen(4), data, crc32(4)]
+   * 
+   * @param {number} type - WAL_ENTRY_TYPES value
+   * @param {string} key - File path
+   * @param {object|null} data - Chunk data (for ADD_EMBEDDING) or null
+   */
+  append(type, key, data) {
+    if (!this.walPath) return;
+    try {
+      const keyBuffer = Buffer.from(key, "utf-8");
+      const keyLen = keyBuffer.length;
+      const dataBuffer = data ? Buffer.from(encode(data)) : Buffer.alloc(0);
+      const dataLen = dataBuffer.length;
+      const entrySize = 1 + 4 + keyLen + 4 + dataLen + 4;
+      const entryBuffer = Buffer.alloc(entrySize);
+      let offset = 0;
+      entryBuffer.writeUInt8(type, offset);
+      offset += 1;
+      entryBuffer.writeUInt32LE(keyLen, offset);
+      offset += 4;
+      keyBuffer.copy(entryBuffer, offset);
+      offset += keyLen;
+      entryBuffer.writeUInt32LE(dataLen, offset);
+      offset += 4;
+      if (dataLen > 0) {
+        dataBuffer.copy(entryBuffer, offset);
+        offset += dataLen;
+      }
+      const crcValue = crc32(entryBuffer.subarray(0, offset));
+      entryBuffer.writeUInt32LE(crcValue, offset);
+      this.pendingWalWrites.push(entryBuffer);
+      this.walEntryCount++;
+      this.walSizeBytes += entrySize;
+      this.flushPromise = this.flushPromise.then(() => this.flush());
+      if (!this.compactionPromise && this.needsCompaction() && this.onCompactionNeeded) {
+        this.compactionPromise = this.onCompactionNeeded().catch((err) => cacheLog.warn("WAL compaction failed:", err.message)).finally(() => {
+          this.compactionPromise = null;
+        });
+      }
+    } catch (error) {
+      cacheLog.warn("Failed to append WAL entry:", error.message);
+    }
+  }
+  /**
+   * Flushes pending WAL writes asynchronously.
+   * 
+   * Uses isFlushing flag with check-and-set pattern to ensure
+   * atomic buffer swap. Without this, concurrent calls could both see
+   * pendingWalWrites with data, both take it, and race on the swap.
+   */
+  async flush() {
+    if (this.pendingWalWrites.length === 0 || !this.walPath) return;
+    if (this.isFlushing) return;
+    this.isFlushing = true;
+    const writes = this.pendingWalWrites;
+    this.pendingWalWrites = [];
+    try {
+      await fs4.mkdir(this.cacheDirectory, { recursive: true });
+      const combined = Buffer.concat(writes);
+      await fs4.appendFile(this.walPath, combined);
+    } catch (error) {
+      if (error.code !== "ENOENT") {
+        cacheLog.warn("Failed to flush WAL:", error.message);
+        this.pendingWalWrites = writes.concat(this.pendingWalWrites);
+      }
+    } finally {
+      this.isFlushing = false;
+    }
+  }
+  /**
+   * Clears the WAL file after a successful snapshot.
+   * Writes a CHECKPOINT marker and resets counters.
+   */
+  async clear() {
+    if (!this.walPath) return;
+    try {
+      await this.flush();
+      const checkpointBuffer = Buffer.alloc(1 + 4 + 0 + 4 + 0 + 4);
+      let offset = 0;
+      checkpointBuffer.writeUInt8(WAL_ENTRY_TYPES.CHECKPOINT, offset);
+      offset += 1;
+      checkpointBuffer.writeUInt32LE(0, offset);
+      offset += 4;
+      checkpointBuffer.writeUInt32LE(0, offset);
+      offset += 4;
+      const crcValue = crc32(checkpointBuffer.subarray(0, offset));
+      checkpointBuffer.writeUInt32LE(crcValue, offset);
+      await fs4.writeFile(this.walPath, checkpointBuffer);
+      this.walEntryCount = 0;
+      this.walSizeBytes = 0;
+      cacheLog.info("WAL cleared after snapshot");
+    } catch (error) {
+      cacheLog.warn("Failed to clear WAL:", error.message);
+    }
+  }
+  /**
+   * Replays WAL entries and applies them to the vector store.
+   * 
+   * @param {object} vectorStore - VectorStore instance to apply entries to
+   * @returns {Promise<number>} Number of entries replayed
+   */
+  async replay(vectorStore) {
+    if (!this.walPath) return 0;
+    try {
+      const walData = await fs4.readFile(this.walPath).catch(() => null);
+      if (!walData || walData.length === 0) return 0;
+      let offset = 0;
+      let entriesReplayed = 0;
+      let lastValidOffset = 0;
+      while (offset < walData.length) {
+        const entryStart = offset;
+        if (offset + 13 > walData.length) {
+          cacheLog.warn(`WAL truncated at offset ${offset}, truncating to last valid entry`);
+          break;
+        }
+        const type = walData.readUInt8(offset);
+        offset += 1;
+        const keyLen = walData.readUInt32LE(offset);
+        offset += 4;
+        if (offset + keyLen + 4 + 4 > walData.length) {
+          cacheLog.warn(`WAL entry corrupted at offset ${entryStart}, truncating`);
+          break;
+        }
+        const key = walData.subarray(offset, offset + keyLen).toString("utf-8");
+        offset += keyLen;
+        const dataLen = walData.readUInt32LE(offset);
+        offset += 4;
+        if (offset + dataLen + 4 > walData.length) {
+          cacheLog.warn(`WAL entry corrupted at offset ${entryStart}, truncating`);
+          break;
+        }
+        const dataBuffer = walData.subarray(offset, offset + dataLen);
+        offset += dataLen;
+        const storedCrc = walData.readUInt32LE(offset);
+        offset += 4;
+        const computedCrc = crc32(walData.subarray(entryStart, offset - 4));
+        if (storedCrc !== computedCrc) {
+          cacheLog.warn(`WAL CRC mismatch at offset ${entryStart}, truncating`);
+          break;
+        }
+        if (type === WAL_ENTRY_TYPES.ADD_EMBEDDING && dataLen > 0) {
+          const chunk = decode(dataBuffer);
+          if (chunk.vector && !(chunk.vector instanceof Float32Array)) {
+            chunk.vector = new Float32Array(chunk.vector);
+          }
+          if (chunk.norm === void 0 && chunk.vector) {
+            chunk.norm = computeVectorNorm(chunk.vector);
+          }
+          vectorStore.addDirect(chunk);
+          entriesReplayed++;
+        } else if (type === WAL_ENTRY_TYPES.DELETE_FILE) {
+          vectorStore.removeFileDirect(key);
+          entriesReplayed++;
+        } else if (type === WAL_ENTRY_TYPES.CHECKPOINT) {
+          lastValidOffset = offset;
+        }
+        lastValidOffset = offset;
+      }
+      if (lastValidOffset < walData.length && lastValidOffset > 0) {
+        await fs4.writeFile(this.walPath, walData.subarray(0, lastValidOffset));
+        cacheLog.info(`WAL truncated to ${lastValidOffset} bytes`);
+      }
+      if (entriesReplayed > 0) {
+        cacheLog.info(`Replayed ${entriesReplayed} WAL entries`);
+        this.walEntryCount = entriesReplayed;
+        this.walSizeBytes = lastValidOffset;
+      }
+      return entriesReplayed;
+    } catch (error) {
+      cacheLog.warn("Failed to replay WAL:", error.message);
+      return 0;
+    }
+  }
+  /**
+   * Resets WAL state (used when cache is cleared).
+   */
+  reset() {
+    this.walEntryCount = 0;
+    this.walSizeBytes = 0;
+    this.pendingWalWrites = [];
+  }
+};
+
+// src/core/cache-serializer.js
+import fs5 from "fs/promises";
+import path4 from "path";
+import { encode as encode2, decode as decode2 } from "@msgpack/msgpack";
+var CacheSerializer = class {
+  /**
+   * Creates a new CacheSerializer instance.
+   * @param {string} cacheDirectory - Path to the cache directory
+   */
+  constructor(cacheDirectory) {
+    this.cacheDirectory = cacheDirectory;
+    this.msgpackFile = path4.join(cacheDirectory, "embeddings.msgpack");
+    this.jsonFile = path4.join(cacheDirectory, "embeddings.json");
+    this.hashFile = path4.join(cacheDirectory, "file-hashes.json");
+  }
+  /**
+   * Loads the vector store from disk.
+   * Tries MessagePack first, falls back to JSON for backward compatibility.
+   * 
+   * @param {string[]} allowedExtensions - List of allowed file extensions (e.g., ['.js', '.ts'])
+   * @returns {Promise<{vectors: object[], usedFormat: string|null}>} Loaded vectors and format used
+   */
+  async loadVectorStore(allowedExtensions) {
+    let rawVectorStore = null;
+    let usedFormat = null;
+    try {
+      const msgpackData = await fs5.readFile(this.msgpackFile);
+      rawVectorStore = decode2(msgpackData);
+      usedFormat = "msgpack";
+    } catch (msgpackErr) {
+      if (msgpackErr.code !== "ENOENT") {
+        cacheLog.warn(`Failed to read msgpack cache: ${msgpackErr.message}`);
+      }
+      try {
+        const jsonData = await fs5.readFile(this.jsonFile, "utf-8");
+        rawVectorStore = JSON.parse(jsonData);
+        usedFormat = "json";
+      } catch (jsonErr) {
+        if (jsonErr.code !== "ENOENT") {
+          cacheLog.warn(`Failed to read json cache: ${jsonErr.message}`);
+        }
+      }
+    }
+    if (!rawVectorStore) {
+      return { vectors: [], usedFormat: null };
+    }
+    const vectors = rawVectorStore.filter((chunk) => {
+      const ext = path4.extname(chunk.file);
+      return allowedExtensions.includes(ext);
+    }).map((chunk) => {
+      const vector = chunk.vector instanceof Float32Array ? chunk.vector : new Float32Array(chunk.vector);
+      return {
+        ...chunk,
+        vector,
+        // Recompute norm if missing (old cache compatibility)
+        norm: chunk.norm ?? computeVectorNorm(vector)
+      };
+    });
+    const filtered = rawVectorStore.length - vectors.length;
+    if (filtered > 0) {
+      cacheLog.info(`Filtered ${filtered} outdated cache entries`);
+    }
+    return { vectors, usedFormat };
+  }
+  /**
+   * Saves the vector store to disk in MessagePack format.
+   * 
+   * @param {object[]} vectors - Array of vector store entries
+   * @returns {Promise<void>}
+   */
+  async saveVectorStore(vectors) {
+    await fs5.mkdir(this.cacheDirectory, { recursive: true });
+    const msgpackBuffer = encode2(vectors);
+    await fs5.writeFile(this.msgpackFile, msgpackBuffer);
+  }
+  /**
+   * Loads file hashes from disk.
+   * 
+   * @param {string[]} allowedExtensions - List of allowed file extensions
+   * @returns {Promise<Map<string, string>>} Map of file path to hash
+   */
+  async loadFileHashes(allowedExtensions) {
+    const hashes = /* @__PURE__ */ new Map();
+    try {
+      const hashData = await fs5.readFile(this.hashFile, "utf-8");
+      const rawHashes = new Map(Object.entries(JSON.parse(hashData)));
+      for (const [file, hash] of rawHashes) {
+        const ext = path4.extname(file);
+        if (allowedExtensions.includes(ext)) {
+          hashes.set(file, hash);
+        }
+      }
+    } catch (error) {
+      if (error.code !== "ENOENT") {
+        cacheLog.warn(`Failed to read file hashes: ${error.message}`);
+      }
+    }
+    return hashes;
+  }
+  /**
+   * Saves file hashes to disk.
+   * 
+   * @param {Map<string, string>} hashes - Map of file path to hash
+   * @returns {Promise<void>}
+   */
+  async saveFileHashes(hashes) {
+    await fs5.mkdir(this.cacheDirectory, { recursive: true });
+    await fs5.writeFile(this.hashFile, JSON.stringify(Object.fromEntries(hashes)));
+  }
+  /**
+   * Deletes the legacy JSON cache file after migration.
+   * 
+   * @returns {Promise<void>}
+   */
+  async deleteLegacyJsonCache() {
+    await fs5.unlink(this.jsonFile).catch(() => {
+    });
+  }
+};
+
+// src/core/vector-store.js
+var VectorStore = class {
+  constructor() {
+    this.vectors = [];
+    this.fileIndex = /* @__PURE__ */ new Map();
+    this.needsCompaction = false;
+  }
+  /**
+   * Gets the number of vectors in the store.
+   * @returns {number} Vector count
+   */
+  get size() {
+    return this.vectors.length;
+  }
+  /**
+   * Gets all vectors in the store.
+   * @returns {object[]} Array of vector entries
+   */
+  getAll() {
+    return this.vectors;
+  }
+  /**
+   * Sets all vectors in the store (used during load).
+   * Also rebuilds the file index.
+   * 
+   * @param {object[]} vectors - Array of vector entries
+   */
+  setAll(vectors) {
+    this.vectors = vectors;
+    this.rebuildIndex();
+  }
+  /**
+   * Adds a chunk to the store and updates the file index.
+   * 
+   * @param {object} chunk - Chunk object with file, vector, and metadata
+   */
+  add(chunk) {
+    const idx = this.vectors.length;
+    this.vectors.push(chunk);
+    if (!this.fileIndex.has(chunk.file)) {
+      this.fileIndex.set(chunk.file, /* @__PURE__ */ new Set());
+    }
+    this.fileIndex.get(chunk.file).add(idx);
+  }
+  /**
+   * Adds a chunk directly without triggering WAL writes.
+   * Used during WAL replay.
+   * 
+   * @param {object} chunk - Chunk object with file, vector, and metadata
+   */
+  addDirect(chunk) {
+    this.add(chunk);
+  }
+  /**
+   * Removes all chunks for a file using O(1) index lookup.
+   * Marks chunks as null and sets compaction flag.
+   * 
+   * @param {string} file - File path to remove
+   * @returns {boolean} True if file was found and removed
+   */
+  removeFile(file) {
+    const indices = this.fileIndex.get(file);
+    if (!indices || indices.size === 0) return false;
+    for (const idx of indices) {
+      this.vectors[idx] = null;
+    }
+    this.fileIndex.delete(file);
+    this.needsCompaction = true;
+    return true;
+  }
+  /**
+   * Removes all chunks for a file directly without setting compaction flag.
+   * Used during WAL replay where immediate compaction is needed.
+   * 
+   * @param {string} file - File path to remove
+   */
+  removeFileDirect(file) {
+    const indices = this.fileIndex.get(file);
+    if (!indices || indices.size === 0) return;
+    for (const idx of indices) {
+      this.vectors[idx] = null;
+    }
+    this.fileIndex.delete(file);
+    this.compact();
+  }
+  /**
+   * Compacts the vector store by removing null entries.
+   * Rebuilds the file index after compaction.
+   */
+  compact() {
+    this.vectors = this.vectors.filter((chunk) => chunk !== null);
+    this.rebuildIndex();
+    this.needsCompaction = false;
+  }
+  /**
+   * Performs deferred compaction if needed.
+   * Called before save operations.
+   */
+  compactIfNeeded() {
+    if (this.needsCompaction) {
+      this.compact();
+    }
+  }
+  /**
+   * Rebuilds the file index from the current vectors array.
+   * Called after loading or compaction.
+   */
+  rebuildIndex() {
+    this.fileIndex.clear();
+    for (let i = 0; i < this.vectors.length; i++) {
+      const chunk = this.vectors[i];
+      if (chunk === null) continue;
+      if (!this.fileIndex.has(chunk.file)) {
+        this.fileIndex.set(chunk.file, /* @__PURE__ */ new Set());
+      }
+      this.fileIndex.get(chunk.file).add(i);
+    }
+  }
+  /**
+   * Clears all vectors and the file index.
+   */
+  clear() {
+    this.vectors = [];
+    this.fileIndex.clear();
+    this.needsCompaction = false;
+  }
+  /**
+   * Checks if a file exists in the store.
+   * 
+   * @param {string} file - File path to check
+   * @returns {boolean} True if file has chunks in the store
+   */
+  hasFile(file) {
+    const indices = this.fileIndex.get(file);
+    return indices !== void 0 && indices.size > 0;
+  }
+  /**
+   * Gets all chunks for a specific file.
+   * 
+   * @param {string} file - File path
+   * @returns {object[]} Array of chunks for the file
+   */
+  getFileChunks(file) {
+    const indices = this.fileIndex.get(file);
+    if (!indices || indices.size === 0) return [];
+    return Array.from(indices).map((idx) => this.vectors[idx]).filter((chunk) => chunk !== null);
+  }
+};
+
+// src/core/cache.js
+var EmbeddingsCache = class {
+  /**
+   * Creates a new EmbeddingsCache instance.
+   * @param {object} config - Configuration object
+   */
+  constructor(config3) {
+    this.config = config3;
+    this.fileHashes = /* @__PURE__ */ new Map();
+    this.isSaving = false;
+    this.isCompacting = false;
+    this.saveDebounceTimer = null;
+    this.pendingSave = false;
+    this.vectorStore = new VectorStore();
+    if (config3.enableCache && config3.cacheDirectory) {
+      const walPath = path5.join(config3.cacheDirectory, "embeddings.wal");
+      this.serializer = new CacheSerializer(config3.cacheDirectory);
+      this.walManager = new WalManager(walPath, config3.cacheDirectory);
+      this.walManager.onCompactionNeeded = () => this.compactLog();
+    } else {
+      this.serializer = null;
+      this.walManager = null;
+    }
+  }
+  /**
+   * Loads the cache from disk.
+   * Loads the snapshot and replays WAL entries on top.
+   */
+  async load() {
+    if (!this.config.enableCache || !this.serializer) return;
+    try {
+      await fs6.mkdir(this.config.cacheDirectory, { recursive: true });
+      const allowedExtensions = this.config.fileExtensions.map((ext) => `.${ext}`);
+      const { vectors, usedFormat } = await this.serializer.loadVectorStore(allowedExtensions);
+      const hashes = await this.serializer.loadFileHashes(allowedExtensions);
+      this.fileHashes = hashes;
+      if (vectors.length > 0) {
+        this.vectorStore.setAll(vectors);
+        cacheLog.info(`Loaded ${vectors.length} cached embeddings (${usedFormat})`);
+        if (usedFormat === "json") {
+          cacheLog.info("Migrating cache to MessagePack format...");
+          await this.save();
+          await this.serializer.deleteLegacyJsonCache();
+        }
+      }
+      if (this.walManager) {
+        await this.walManager.replay(this.vectorStore);
+      }
+    } catch (error) {
+      cacheLog.warn("Failed to load cache:", error.message);
+    }
+  }
+  /**
+   * Saves the cache to disk.
+   * Creates a new snapshot and clears the WAL.
+   */
+  async save() {
+    if (!this.config.enableCache || !this.serializer) return;
+    if (this.isSaving) {
+      cacheLog.debug("Save already in progress, skipping");
+      return;
+    }
+    this.isSaving = true;
+    try {
+      this.vectorStore.compactIfNeeded();
+      await Promise.all([
+        this.serializer.saveVectorStore(this.vectorStore.getAll()),
+        this.serializer.saveFileHashes(this.fileHashes)
+      ]);
+      if (this.walManager) {
+        await this.walManager.clear();
+      }
+    } catch (error) {
+      cacheLog.error("Failed to save cache:", error.message);
+    } finally {
+      this.isSaving = false;
+    }
+  }
+  /**
+   * Debounced save - batches rapid updates to reduce disk I/O.
+   * @param {number} delayMs - Debounce delay in milliseconds (default: 5000)
+   */
+  saveDebounced(delayMs = 5e3) {
+    if (!this.config.enableCache) return;
+    this.pendingSave = true;
+    if (this.saveDebounceTimer) {
+      clearTimeout(this.saveDebounceTimer);
+    }
+    this.saveDebounceTimer = setTimeout(() => {
+      if (this.pendingSave && !this.isSaving) {
+        this.pendingSave = false;
+        this.save().catch((err) => cacheLog.error("Debounced save failed:", err.message));
+      }
+    }, delayMs);
+  }
+  /**
+   * Force save if there's a pending debounced save.
+   */
+  async flushPendingSave() {
+    if (this.saveDebounceTimer) {
+      clearTimeout(this.saveDebounceTimer);
+      this.saveDebounceTimer = null;
+    }
+    if (this.pendingSave && !this.isSaving) {
+      this.pendingSave = false;
+      await this.save();
+    }
+  }
+  /**
+   * Gets the vector store array (for backward compatibility).
+   * @returns {object[]} Array of vector entries
+   */
+  getVectorStore() {
+    return this.vectorStore.getAll();
+  }
+  /**
+   * Sets the vector store array (for backward compatibility).
+   * @param {object[]} store - Array of vector entries
+   */
+  setVectorStore(store) {
+    this.vectorStore.setAll(store);
+  }
+  /**
+   * Gets the hash for a file.
+   * @param {string} file - File path
+   * @returns {string|undefined} File hash or undefined
+   */
+  getFileHash(file) {
+    return this.fileHashes.get(file);
+  }
+  /**
+   * Sets the hash for a file.
+   * @param {string} file - File path
+   * @param {string} hash - File hash
+   */
+  setFileHash(file, hash) {
+    this.fileHashes.set(file, hash);
+  }
+  /**
+   * Deletes the hash for a file.
+   * @param {string} file - File path
+   */
+  deleteFileHash(file) {
+    this.fileHashes.delete(file);
+  }
+  /**
+   * Removes all chunks for a file from the store.
+   * @param {string} file - File path to remove
+   */
+  removeFileFromStore(file) {
+    const removed = this.vectorStore.removeFile(file);
+    if (removed && this.walManager) {
+      this.walManager.append(WAL_ENTRY_TYPES.DELETE_FILE, file, null);
+    }
+  }
+  /**
+   * Adds a chunk to the store.
+   * @param {object} chunk - Chunk object with file, vector, and metadata
+   */
+  addToStore(chunk) {
+    this.vectorStore.add(chunk);
+    if (this.walManager) {
+      this.walManager.append(WAL_ENTRY_TYPES.ADD_EMBEDDING, chunk.file, chunk);
+    }
+  }
+  /**
+   * Clears the entire cache.
+   */
+  async clear() {
+    if (!this.config.enableCache) return;
+    try {
+      await fs6.rm(this.config.cacheDirectory, { recursive: true, force: true });
+      this.vectorStore.clear();
+      this.fileHashes = /* @__PURE__ */ new Map();
+      if (this.walManager) {
+        this.walManager.reset();
+      }
+      cacheLog.info(`Cache cleared successfully: ${this.config.cacheDirectory}`);
+    } catch (error) {
+      cacheLog.error("Failed to clear cache:", error.message);
+      throw error;
+    }
+  }
+  // ==================== WAL Delegate Methods ====================
+  /**
+   * Force flush all pending WAL entries.
+   * Called during graceful shutdown.
+   */
+  async flushWAL() {
+    if (!this.config.enableCache || !this.walManager) return;
+    await this.walManager.flush();
+  }
+  /**
+   * Compacts the WAL by creating a new snapshot.
+   * Triggered when WAL exceeds size/entry thresholds.
+   */
+  async compactLog() {
+    if (!this.config.enableCache || this.isSaving || this.isCompacting) return;
+    this.isCompacting = true;
+    try {
+      if (this.walManager) {
+        cacheLog.info(`Compacting WAL (${this.walManager.walEntryCount} entries, ${(this.walManager.walSizeBytes / 1024).toFixed(1)}KB)`);
+      }
+      if (this.walManager) {
+        await this.walManager.flush();
+      }
+      await this.save();
+      cacheLog.info("WAL compaction complete");
+    } finally {
+      this.isCompacting = false;
+    }
+  }
+};
+
+// src/indexing/indexer.js
+import path11 from "path";
+import os3 from "os";
+
+// src/text/chunker.js
+import path7 from "path";
+
+// src/text/tokenizer.js
+var MODEL_TOKEN_LIMITS = {
+  // Sentence Transformers / MiniLM family
+  "Xenova/all-MiniLM-L6-v2": 256,
+  "Xenova/all-MiniLM-L12-v2": 256,
+  "Xenova/paraphrase-MiniLM-L6-v2": 128,
+  "Xenova/paraphrase-MiniLM-L3-v2": 128,
+  // MPNet models
+  "Xenova/all-mpnet-base-v2": 384,
+  "Xenova/paraphrase-mpnet-base-v2": 384,
+  // Multilingual models
+  "Xenova/paraphrase-multilingual-MiniLM-L12-v2": 128,
+  "Xenova/paraphrase-multilingual-mpnet-base-v2": 256,
+  // Code-specific models
+  "Xenova/codebert-base": 512,
+  "Xenova/graphcodebert-base": 512,
+  // E5 models
+  "Xenova/e5-small-v2": 512,
+  "Xenova/e5-base-v2": 512,
+  "Xenova/e5-large-v2": 512,
+  // BGE models
+  "Xenova/bge-small-en-v1.5": 512,
+  "Xenova/bge-base-en-v1.5": 512,
+  "Xenova/bge-large-en-v1.5": 512,
+  // Default fallback
+  "default": 256
+};
+function getModelTokenLimit(modelName) {
+  if (!modelName) return MODEL_TOKEN_LIMITS["default"];
+  if (MODEL_TOKEN_LIMITS[modelName] !== void 0) {
+    return MODEL_TOKEN_LIMITS[modelName];
+  }
+  const normalizedName = modelName.toLowerCase();
+  for (const [key, value] of Object.entries(MODEL_TOKEN_LIMITS)) {
+    if (key.toLowerCase() === normalizedName) {
+      return value;
+    }
+  }
+  return MODEL_TOKEN_LIMITS["default"];
+}
+function getChunkingParams(modelName) {
+  const maxTokens = getModelTokenLimit(modelName);
+  const targetTokens = Math.floor(maxTokens * 0.85);
+  const overlapTokens = Math.floor(targetTokens * 0.18);
+  return {
+    maxTokens,
+    targetTokens,
+    overlapTokens
+  };
+}
+function estimateTokens(text) {
+  if (!text || text.length === 0) return 0;
+  let tokenCount = 2;
+  let wordLength = 0;
+  let inWord = false;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    const isWhitespace = code === 32 || code === 9 || code === 10 || code === 13;
+    const isSpecial = code >= 33 && code <= 47 || code >= 58 && code <= 64 || code >= 91 && code <= 96 || code >= 123 && code <= 126;
+    if (isWhitespace) {
+      if (inWord) {
+        if (wordLength <= 4) tokenCount += 1;
+        else if (wordLength <= 10) tokenCount += 2;
+        else tokenCount += Math.ceil(wordLength / 4);
+        wordLength = 0;
+        inWord = false;
+      }
+    } else if (isSpecial) {
+      if (inWord) {
+        if (wordLength <= 4) tokenCount += 1;
+        else if (wordLength <= 10) tokenCount += 2;
+        else tokenCount += Math.ceil(wordLength / 4);
+        wordLength = 0;
+        inWord = false;
+      }
+      if (i % 2 === 0) tokenCount++;
+    } else {
+      wordLength++;
+      inWord = true;
+    }
+  }
+  if (inWord) {
+    if (wordLength <= 4) tokenCount += 1;
+    else if (wordLength <= 10) tokenCount += 2;
+    else tokenCount += Math.ceil(wordLength / 4);
+  }
+  return tokenCount;
+}
+
+// src/text/patterns/chunking-patterns.js
+var CHUNKING_PATTERNS = {
+  // JavaScript/TypeScript
+  js: /^(export\s+)?(async\s+)?(function|class|const|let|var)\s+\w+/,
+  jsx: /^(export\s+)?(async\s+)?(function|class|const|let|var)\s+\w+/,
+  ts: /^(export\s+)?(async\s+)?(function|class|const|let|var|interface|type)\s+\w+/,
+  tsx: /^(export\s+)?(async\s+)?(function|class|const|let|var|interface|type)\s+\w+/,
+  mjs: /^(export\s+)?(async\s+)?(function|class|const|let|var)\s+\w+/,
+  cjs: /^(export\s+)?(async\s+)?(function|class|const|let|var)\s+\w+/,
+  // Python
+  py: /^(class|def|async\s+def)\s+\w+/,
+  pyw: /^(class|def|async\s+def)\s+\w+/,
+  pyx: /^(cdef|cpdef|def|class)\s+\w+/,
+  // Cython
+  // Java/Kotlin/Scala
+  java: /^(public|private|protected)?\s*(static\s+)?(class|interface|enum|void|int|String|boolean)\s+\w+/,
+  kt: /^(class|interface|object|fun|val|var)\s+\w+/,
+  kts: /^(class|interface|object|fun|val|var)\s+\w+/,
+  scala: /^(class|object|trait|def|val|var)\s+\w+/,
+  // C/C++
+  c: /^(struct|enum|union|void|int|char|float|double)\s+\w+/,
+  cpp: /^(class|struct|namespace|template|void|int|bool)\s+\w+/,
+  cc: /^(class|struct|namespace|template|void|int|bool)\s+\w+/,
+  cxx: /^(class|struct|namespace|template|void|int|bool)\s+\w+/,
+  h: /^(class|struct|namespace|template|void|int|bool)\s+\w+/,
+  hpp: /^(class|struct|namespace|template|void|int|bool)\s+\w+/,
+  hxx: /^(class|struct|namespace|template|void|int|bool)\s+\w+/,
+  // C#
+  cs: /^(public|private|protected)?\s*(static\s+)?(class|interface|struct|enum|void|int|string|bool)\s+\w+/,
+  csx: /^(public|private|protected)?\s*(static\s+)?(class|interface|struct|enum|void|int|string|bool)\s+\w+/,
+  // Go
+  go: /^(func|type|const|var)\s+\w+/,
+  // Rust
+  rs: /^(pub\s+)?(fn|struct|enum|trait|impl|const|static|mod)\s+\w+/,
+  // PHP
+  php: /^(class|interface|trait|function|const)\s+\w+/,
+  phtml: /^(<\?php|class|interface|trait|function)\s*/,
+  // Ruby
+  rb: /^(class|module|def)\s+\w+/,
+  rake: /^(class|module|def|task|namespace)\s+\w+/,
+  // Swift
+  swift: /^(class|struct|enum|protocol|func|var|let|extension)\s+\w+/,
+  // R
+  r: /^(\w+)\s*(<-|=)\s*function/,
+  R: /^(\w+)\s*(<-|=)\s*function/,
+  // Lua
+  lua: /^(function|local\s+function)\s+\w+/,
+  // Shell scripts
+  sh: /^(\w+\s*\(\)|function\s+\w+)/,
+  bash: /^(\w+\s*\(\)|function\s+\w+)/,
+  zsh: /^(\w+\s*\(\)|function\s+\w+)/,
+  fish: /^function\s+\w+/,
+  // CSS/Styles
+  css: /^(\.|#|@media|@keyframes|@font-face|\w+)\s*[{,]/,
+  scss: /^(\$\w+:|@mixin|@function|@include|\.|#|@media)\s*/,
+  sass: /^(\$\w+:|=\w+|\+\w+|\.|#|@media)\s*/,
+  less: /^(@\w+:|\.|#|@media)\s*/,
+  styl: /^(\$\w+\s*=|\w+\(|\.|#)\s*/,
+  // Markup/HTML
+  html: /^(<(div|section|article|header|footer|nav|main|aside|form|table|template|script|style)\b)/i,
+  htm: /^(<(div|section|article|header|footer|nav|main|aside|form|table|template|script|style)\b)/i,
+  xml: /^(<\w+|\s*<!\[CDATA\[)/,
+  svg: /^(<svg|<g|<path|<defs|<symbol)\b/,
+  // Config files
+  json: /^(\s*"[\w-]+"\s*:\s*[\[{])/,
+  yaml: /^(\w[\w-]*:\s*[|>]?$|\w[\w-]*:\s*$)/,
+  yml: /^(\w[\w-]*:\s*[|>]?$|\w[\w-]*:\s*$)/,
+  toml: /^(\[\[?\w+\]?\]?|\w+\s*=)/,
+  ini: /^(\[\w+\]|\w+\s*=)/,
+  env: /^[A-Z_][A-Z0-9_]*=/,
+  // Documentation
+  md: /^(#{1,6}\s+|```|\*{3}|_{3})/,
+  mdx: /^(#{1,6}\s+|```|import\s+|export\s+)/,
+  txt: /^.{50,}/,
+  // Split on long paragraphs
+  rst: /^(={3,}|-{3,}|~{3,}|\.\.\s+\w+::)/,
+  // Database
+  sql: /^(CREATE|ALTER|INSERT|UPDATE|DELETE|SELECT|DROP|GRANT|REVOKE|WITH|DECLARE|BEGIN|END)\s+/i,
+  // Perl
+  pl: /^(sub|package|use|require)\s+\w+/,
+  pm: /^(sub|package|use|require)\s+\w+/,
+  // Vim
+  vim: /^(function|command|autocmd|let\s+g:)\s*/
+};
+function getChunkingPattern(ext) {
+  return CHUNKING_PATTERNS[ext] || CHUNKING_PATTERNS.js;
+}
+
+// src/text/tree-sitter-pool.js
+import { Parser, Language } from "web-tree-sitter";
+import path6 from "path";
+import fs7 from "fs";
+import { fileURLToPath } from "url";
+import { createRequire } from "module";
+var log2 = createLogger("TreeSitter");
+var __dirname = path6.dirname(fileURLToPath(import.meta.url));
+var require2 = createRequire(import.meta.url);
+var MAX_CACHED_LANGUAGES = 20;
+function findGrammarDir() {
+  const packageGrammarDir = path6.join(__dirname, "grammars");
+  return packageGrammarDir;
+}
+var GRAMMAR_DIR = findGrammarDir();
+var TreeSitterPool = class {
+  constructor() {
+    this.initialized = false;
+    this.initPromise = null;
+    this.languages = /* @__PURE__ */ new Map();
+    this.unavailableGrammars = /* @__PURE__ */ new Set();
+    this.loadingPromises = /* @__PURE__ */ new Map();
+    this.backgroundDownloadQueue = /* @__PURE__ */ new Set();
+    this.backgroundDownloadPromises = /* @__PURE__ */ new Map();
+    this.maxCachedLanguages = MAX_CACHED_LANGUAGES;
+    this._parserPool = /* @__PURE__ */ new Map();
+  }
+  /**
+   * Evict least recently used language if cache is full
+   * @private
+   */
+  _evictLRU() {
+    if (this.languages.size <= this.maxCachedLanguages) return;
+    let oldest = null;
+    let oldestTime = Infinity;
+    for (const [key, value] of this.languages) {
+      if (value.lastUsed < oldestTime) {
+        oldestTime = value.lastUsed;
+        oldest = key;
+      }
+    }
+    if (oldest) {
+      this.languages.delete(oldest);
+      log2.debug(`Evicted LRU grammar: ${oldest}`);
+    }
+  }
+  /**
+   * Store language with LRU tracking
+   * @private
+   */
+  _cacheLanguage(grammarFile, language) {
+    this._evictLRU();
+    this.languages.set(grammarFile, {
+      language,
+      lastUsed: Date.now()
+    });
+  }
+  /**
+   * Get cached language with LRU update
+   * @private
+   */
+  _getCachedLanguage(grammarFile) {
+    const entry = this.languages.get(grammarFile);
+    if (entry) {
+      entry.lastUsed = Date.now();
+      return entry.language;
+    }
+    return null;
+  }
+  /**
+   * Queue a grammar download in background (non-blocking)
+   * File processing continues while download happens
+   * @param {string} ext - File extension to download grammar for
+   */
+  queueBackgroundDownload(ext) {
+    const normalized = normalizeExtension(ext);
+    if (!normalized) return;
+    const grammarFile = getGrammarFileForExtension(normalized);
+    if (!grammarFile) return;
+    if (this.languages.has(grammarFile)) return;
+    if (this.unavailableGrammars.has(grammarFile)) return;
+    if (this.backgroundDownloadQueue.has(normalized)) return;
+    if (this.backgroundDownloadPromises.has(normalized)) return;
+    this.backgroundDownloadQueue.add(normalized);
+    log2.debug(`Queuing background download: ${grammarFile}`);
+    const downloadPromise = (async () => {
+      try {
+        if (!fs7.existsSync(GRAMMAR_DIR)) {
+          fs7.mkdirSync(GRAMMAR_DIR, { recursive: true });
+        }
+        const { ensureGrammarForExtension } = await import("./download-grammars-PYHKQBNW.js");
+        log2.debug(`Starting download: ${grammarFile}`);
+        const result = await ensureGrammarForExtension(normalized);
+        if (result.success) {
+          log2.debug(`Download complete: ${grammarFile}`);
+        } else {
+          log2.warn(`Download failed: ${grammarFile} - ${result.error}`);
+          this.unavailableGrammars.add(grammarFile);
+        }
+      } catch (err) {
+        log2.warn(`Download error: ${grammarFile} - ${err.message}`);
+        this.unavailableGrammars.add(grammarFile);
+      } finally {
+        this.backgroundDownloadQueue.delete(normalized);
+        this.backgroundDownloadPromises.delete(normalized);
+      }
+    })();
+    this.backgroundDownloadPromises.set(normalized, downloadPromise);
+  }
+  /**
+   * Initialize the tree-sitter WASM runtime
+   * @returns {Promise<void>}
+   */
+  async initialize() {
+    if (this.initialized) return;
+    if (this.initPromise) return this.initPromise;
+    this.initPromise = (async () => {
+      try {
+        const wasmPath = await this._findTreeSitterWasm();
+        await Parser.init({
+          locateFile: () => wasmPath
+        });
+        this.initialized = true;
+        log2.debug("Initialized WASM runtime");
+      } catch (err) {
+        log2.warn(`Failed to initialize: ${err.message}`);
+        throw err;
+      }
+    })();
+    return this.initPromise;
+  }
+  /**
+   * Pre-download grammars for a list of extensions in parallel
+   * Call this before processing files to avoid blocking during indexing
+   * @param {string[]} extensions - Array of file extensions
+   * @returns {Promise<{downloaded: string[], failed: string[], existing: string[]}>}
+   */
+  async prefetchGrammarsForExtensions(extensions) {
+    await this.initialize();
+    const grammarFiles = /* @__PURE__ */ new Map();
+    for (const ext of extensions) {
+      const normalized = normalizeExtension(ext);
+      if (!normalized) continue;
+      const grammarFile = getGrammarFileForExtension(normalized);
+      if (grammarFile && !this.languages.has(grammarFile) && !this.unavailableGrammars.has(grammarFile)) {
+        if (!grammarFiles.has(grammarFile)) {
+          grammarFiles.set(grammarFile, []);
+        }
+        grammarFiles.get(grammarFile).push(normalized);
+      }
+    }
+    if (grammarFiles.size === 0) {
+      return { downloaded: [], failed: [], existing: [] };
+    }
+    log2.info(`Preparing syntax parsers for ${grammarFiles.size} languages...`);
+    const results = { downloaded: [], failed: [], existing: [] };
+    const downloadPromises = Array.from(grammarFiles.entries()).map(async ([grammarFile, exts]) => {
+      const ext = exts[0];
+      const grammarPath = path6.join(GRAMMAR_DIR, grammarFile);
+      if (fs7.existsSync(grammarPath)) {
+        try {
+          const language = await Language.load(grammarPath);
+          this._cacheLanguage(grammarFile, language);
+          results.existing.push(grammarFile);
+          return;
+        } catch {
+        }
+      }
+      try {
+        if (!fs7.existsSync(GRAMMAR_DIR)) {
+          fs7.mkdirSync(GRAMMAR_DIR, { recursive: true });
+        }
+        const { ensureGrammarForExtension } = await import("./download-grammars-PYHKQBNW.js");
+        const result = await ensureGrammarForExtension(ext);
+        if (result.success) {
+          const language = await Language.load(grammarPath);
+          this._cacheLanguage(grammarFile, language);
+          results.downloaded.push(grammarFile);
+          log2.debug(`Downloaded: ${grammarFile}`);
+        } else {
+          this.unavailableGrammars.add(grammarFile);
+          results.failed.push(grammarFile);
+          log2.warn(`Failed to download: ${grammarFile}`);
+        }
+      } catch (err) {
+        this.unavailableGrammars.add(grammarFile);
+        results.failed.push(grammarFile);
+        log2.warn(`Download error: ${grammarFile} - ${err.message}`);
+      }
+    });
+    await Promise.all(downloadPromises);
+    log2.info(`Prefetch complete: ${results.downloaded.length} downloaded, ${results.existing.length} cached, ${results.failed.length} failed`);
+    return results;
+  }
+  /**
+   * Find tree-sitter.wasm file location
+   * Uses Node.js module resolution for bundle/global-install compatibility
+   * @private
+   */
+  async _findTreeSitterWasm() {
+    try {
+      const webTreeSitterMain = require2.resolve("web-tree-sitter");
+      const wasmPath = path6.join(path6.dirname(webTreeSitterMain), "web-tree-sitter.wasm");
+      if (fs7.existsSync(wasmPath)) {
+        return wasmPath;
+      }
+    } catch {
+    }
+    const nodeModulesPath = path6.join(
+      __dirname,
+      "..",
+      "..",
+      "node_modules",
+      "web-tree-sitter",
+      "web-tree-sitter.wasm"
+    );
+    if (fs7.existsSync(nodeModulesPath)) {
+      return nodeModulesPath;
+    }
+    const grammarsDirPath = path6.join(GRAMMAR_DIR, "web-tree-sitter.wasm");
+    if (fs7.existsSync(grammarsDirPath)) {
+      return grammarsDirPath;
+    }
+    throw new Error("web-tree-sitter.wasm not found. Run: npm install web-tree-sitter");
+  }
+  /**
+   * Load a language grammar (lazy, cached, auto-download)
+   * @param {string} ext - File extension
+   * @param {object} options - Options
+   * @returns {Promise<Language|null>}
+   */
+  async loadLanguage(ext, options = {}) {
+    const { autoDownload = true } = options;
+    const normalized = normalizeExtension(ext);
+    if (!normalized) return null;
+    await this.initialize();
+    const grammarFile = getGrammarFileForExtension(normalized);
+    if (!grammarFile) return null;
+    if (this.unavailableGrammars.has(grammarFile)) {
+      return null;
+    }
+    const cachedLanguage = this._getCachedLanguage(grammarFile);
+    if (cachedLanguage) {
+      return cachedLanguage;
+    }
+    if (this.loadingPromises.has(grammarFile)) {
+      return this.loadingPromises.get(grammarFile);
+    }
+    const loadingPromise = this._loadLanguageInternal(grammarFile, normalized, autoDownload);
+    this.loadingPromises.set(grammarFile, loadingPromise);
+    try {
+      const result = await loadingPromise;
+      return result;
+    } finally {
+      this.loadingPromises.delete(grammarFile);
+    }
+  }
+  /**
+   * Internal language loading logic (wrapped by loadLanguage for dedup)
+   * @private
+   */
+  async _loadLanguageInternal(grammarFile, ext, autoDownload) {
+    const grammarPath = path6.join(GRAMMAR_DIR, grammarFile);
+    if (!fs7.existsSync(grammarPath)) {
+      if (autoDownload && !this.unavailableGrammars.has(grammarFile)) {
+        log2.info(`Downloading grammar: ${grammarFile}`);
+        try {
+          if (!fs7.existsSync(GRAMMAR_DIR)) {
+            fs7.mkdirSync(GRAMMAR_DIR, { recursive: true });
+          }
+          const { ensureGrammarForExtension } = await import("./download-grammars-PYHKQBNW.js");
+          const result = await ensureGrammarForExtension(ext);
+          if (!result.success) {
+            log2.warn(`Download failed: ${grammarFile} - ${result.error}`);
+            this.unavailableGrammars.add(grammarFile);
+            return null;
+          }
+          log2.debug(`Downloaded: ${grammarFile}`);
+        } catch (err) {
+          log2.warn(`Download error: ${grammarFile} - ${err.message}`);
+          this.unavailableGrammars.add(grammarFile);
+          return null;
+        }
+      } else {
+        log2.debug(`Grammar not found: ${grammarFile}`);
+        return null;
+      }
+    }
+    try {
+      const language = await Language.load(grammarPath);
+      this._cacheLanguage(grammarFile, language);
+      log2.debug(`Loaded grammar: ${grammarFile}`);
+      return language;
+    } catch (err) {
+      log2.warn(`Failed to load ${grammarFile}: ${err.message}`);
+      this.unavailableGrammars.add(grammarFile);
+      return null;
+    }
+  }
+  /**
+   * Get a parser for a language
+   * 
+   * P1.2 FIX: Reuses parsers from pool for sequential indexing (1 parser per language).
+   * This is safe because indexing is single-threaded and sequential.
+   * 
+   * @param {string} ext - File extension
+   * @returns {Promise<Parser|null>}
+   */
+  async getParser(ext) {
+    const language = await this.loadLanguage(ext);
+    if (!language) return null;
+    const normalized = normalizeExtension(ext);
+    const grammarEntry = getGrammarForExtension(normalized);
+    const grammarFile = grammarEntry?.file || normalized;
+    if (this._parserPool.has(grammarFile)) {
+      return this._parserPool.get(grammarFile);
+    }
+    const parser = new Parser();
+    parser.setLanguage(language);
+    this._parserPool.set(grammarFile, parser);
+    return parser;
+  }
+  /**
+   * Get chunk node types for an extension
+   * @param {string} ext - File extension
+   * @returns {Set<string>}
+   */
+  getChunkNodeTypes(ext) {
+    return getChunkTypesForExtension(ext);
+  }
+  /**
+   * Get language family for an extension
+   * @param {string} ext - File extension
+   * @returns {string|undefined}
+   */
+  getLanguageFamily(ext) {
+    return getLanguageFamilyForExtension(ext);
+  }
+  /**
+   * Check if extension is supported
+   * @param {string} ext - File extension
+   * @returns {boolean}
+   */
+  isSupported(ext) {
+    return isExtensionSupported(ext);
+  }
+  /**
+   * Check if grammar file is available
+   * @param {string} ext - File extension
+   * @returns {boolean}
+   */
+  hasGrammar(ext) {
+    const normalized = normalizeExtension(ext);
+    if (!normalized) return false;
+    const grammarFile = getGrammarFileForExtension(normalized);
+    if (!grammarFile) return false;
+    if (this.unavailableGrammars.has(grammarFile)) return false;
+    if (this.languages.has(grammarFile)) return true;
+    const grammarPath = path6.join(GRAMMAR_DIR, grammarFile);
+    return fs7.existsSync(grammarPath);
+  }
+  /**
+   * Get cache statistics
+   * @returns {{cachedLanguages: number, maxLanguages: number, unavailableGrammars: number}}
+   */
+  getCacheStats() {
+    return {
+      cachedLanguages: this.languages.size,
+      maxLanguages: this.maxCachedLanguages,
+      unavailableGrammars: this.unavailableGrammars.size
+    };
+  }
+  /**
+   * Reset pool state (for testing)
+   */
+  reset() {
+    this.languages.clear();
+    this.unavailableGrammars.clear();
+    this.loadingPromises.clear();
+    this.backgroundDownloadQueue.clear();
+    this.backgroundDownloadPromises.clear();
+    this.initialized = false;
+    this.initPromise = null;
+  }
+};
+var treeSitterPool = new TreeSitterPool();
+var GRAMMAR_MAP = {};
+var LANG_FAMILY = {};
+var CHUNK_NODE_TYPES = {};
+for (const [name, grammar] of Object.entries(GRAMMAR_MANIFEST)) {
+  for (const ext of grammar.extensions) {
+    GRAMMAR_MAP[ext] = grammar.file;
+    LANG_FAMILY[ext] = grammar.family;
+  }
+  if (!CHUNK_NODE_TYPES[grammar.family]) {
+    CHUNK_NODE_TYPES[grammar.family] = new Set(grammar.chunkTypes);
+  }
+}
+
+// src/text/ast-chunker.js
+var log3 = createLogger("ASTChunker");
+async function astChunk(code, ext, options = {}) {
+  const { targetTokens = 400 } = options;
+  if (!treeSitterPool.isSupported(ext)) {
+    return null;
+  }
+  let parser;
+  try {
+    parser = await treeSitterPool.getParser(ext);
+  } catch (err) {
+    log3.debug(`Parser init failed for .${ext}: ${err.message}`);
+    return null;
+  }
+  if (!parser) {
+    return null;
+  }
+  const chunkNodeTypes = treeSitterPool.getChunkNodeTypes(ext);
+  if (chunkNodeTypes.size === 0) {
+    return null;
+  }
+  let tree;
+  try {
+    tree = parser.parse(code);
+  } catch (err) {
+    log3.debug(`Parse failed for .${ext}: ${err.message}`);
+    return null;
+  }
+  if (!tree || !tree.rootNode) {
+    return null;
+  }
+  try {
+    const chunks = [];
+    const family = treeSitterPool.getLanguageFamily(ext);
+    walkTree(tree.rootNode, code, chunkNodeTypes, chunks, family, 0);
+    if (chunks.length === 0) {
+      return null;
+    }
+    return postProcessChunks(chunks, targetTokens);
+  } finally {
+    tree.delete();
+  }
+}
+var MAX_AST_DEPTH = 500;
+function walkTree(node, code, chunkNodeTypes, chunks, family, depth = 0) {
+  if (!node) return;
+  if (depth > MAX_AST_DEPTH) {
+    return;
+  }
+  if (chunkNodeTypes.has(node.type)) {
+    const chunk = extractChunk(node, code, family);
+    if (chunk) {
+      chunks.push(chunk);
+    }
+    return;
+  }
+  for (let i = 0; i < node.childCount; i++) {
+    walkTree(node.child(i), code, chunkNodeTypes, chunks, family, depth + 1);
+  }
+}
+function extractChunk(node, code, family) {
+  const startPos = node.startPosition;
+  const endPos = node.endPosition;
+  if (!startPos || !endPos) return null;
+  const startLine = startPos.row + 1;
+  const endLine = endPos.row + 1;
+  const text = code.slice(node.startIndex, node.endIndex);
+  if (text.trim().length < 20) return null;
+  const symbolName = extractSymbolName(node, family);
+  const parentContext = extractParentContext(node, family);
+  const docComment = extractDocComment(node, code);
+  const signature = extractSignature(node, family);
+  return {
+    text,
+    startLine,
+    endLine,
+    symbolName: symbolName || "anonymous",
+    symbolType: node.type,
+    tokenCount: estimateTokens(text),
+    // Enhanced context fields
+    parentName: parentContext.name,
+    parentType: parentContext.type,
+    docComment,
+    signature
+  };
+}
+var MAX_PARENT_ITERATIONS = 100;
+function extractParentContext(node, family) {
+  const result = { name: null, type: null };
+  if (!node.parent) return result;
+  let current = node.parent;
+  let iterations = 0;
+  while (current && iterations < MAX_PARENT_ITERATIONS) {
+    iterations++;
+    const type = current.type;
+    if (type === "class_declaration" || type === "class_definition" || type === "class_specifier" || type === "impl_item" || type === "interface_declaration") {
+      result.type = type;
+      result.name = extractSymbolName(current, family);
+      break;
+    }
+    if (type === "function_declaration" || type === "function_definition" || type === "method_declaration" || type === "method_definition") {
+      if (node.type !== type) {
+        result.type = type;
+        result.name = extractSymbolName(current, family);
+      }
+      break;
+    }
+    current = current.parent;
+  }
+  return result;
+}
+function extractDocComment(node, code) {
+  if (!node.parent) return null;
+  let nodeIndex = -1;
+  for (let i = 0; i < node.parent.childCount; i++) {
+    if (node.parent.child(i) === node) {
+      nodeIndex = i;
+      break;
+    }
+  }
+  if (nodeIndex <= 0) return null;
+  const prevSibling = node.parent.child(nodeIndex - 1);
+  if (!prevSibling) return null;
+  const prevType = prevSibling.type;
+  if (prevType === "comment" || prevType === "block_comment" || prevType === "line_comment" || prevType === "documentation_comment" || prevType === "string" || // Python docstrings
+  prevType === "expression_statement") {
+    const commentText = code.slice(prevSibling.startIndex, prevSibling.endIndex);
+    if (commentText.startsWith("/**") || // JSDoc
+    commentText.startsWith("'''") || // Python docstring
+    commentText.startsWith('"""') || // Python docstring
+    commentText.startsWith("///") || // Rust doc
+    commentText.startsWith("//!") || // Rust crate doc
+    commentText.includes("@param") || commentText.includes("@returns") || commentText.includes(":param") || commentText.includes(":return")) {
+      return commentText.length > 500 ? commentText.slice(0, 500) + "..." : commentText;
+    }
+  }
+  return null;
+}
+function extractSignature(node, family) {
+  if (!["typescript", "java", "go", "rust", "cpp"].includes(family)) {
+    return null;
+  }
+  const nodeText = node.text;
+  if (!nodeText) return null;
+  const lines = nodeText.split("\n");
+  const signatureLine = lines[0];
+  if (signatureLine && signatureLine.length > 5 && signatureLine.length < 200) {
+    return signatureLine.replace(/\s*\{?\s*$/, "").trim();
+  }
+  return null;
+}
+function extractSymbolName(node, family) {
+  try {
+    const nameNode = node.childForFieldName("name");
+    if (nameNode && nameNode.text) {
+      return nameNode.text;
+    }
+  } catch {
+  }
+  for (let i = 0; i < node.childCount; i++) {
+    const child = node.child(i);
+    if (!child) continue;
+    const childType = child.type;
+    if (childType === "identifier" || childType === "property_identifier" || childType === "type_identifier") {
+      return child.text;
+    }
+  }
+  if (node.parent) {
+    const parentType = node.parent.type;
+    if (parentType === "variable_declarator" || parentType === "lexical_declaration") {
+      try {
+        const varName = node.parent.childForFieldName("name");
+        if (varName && varName.text) return varName.text;
+      } catch {
+      }
+      for (let i = 0; i < node.parent.childCount; i++) {
+        const sibling = node.parent.child(i);
+        if (sibling && sibling.type === "identifier") {
+          return sibling.text;
+        }
+      }
+    }
+  }
+  if (family === "markdown" && node.type === "atx_heading") {
+    for (let i = 0; i < node.childCount; i++) {
+      const child = node.child(i);
+      if (child && child.type === "heading_content") {
+        return child.text?.trim() || "heading";
+      }
+    }
+  }
+  return null;
+}
+function postProcessChunks(chunks, targetTokens) {
+  const processed = [];
+  for (const chunk of chunks) {
+    if (chunk.tokenCount > targetTokens * 1.5) {
+      const subChunks = splitOversizedChunk(chunk, targetTokens);
+      processed.push(...subChunks);
+    } else if (chunk.tokenCount < targetTokens * 0.2 && processed.length > 0) {
+      const prev = processed[processed.length - 1];
+      const combinedTokens = prev.tokenCount + chunk.tokenCount;
+      if (combinedTokens <= targetTokens * 1.2) {
+        prev.text = prev.text + "\n\n" + chunk.text;
+        prev.endLine = chunk.endLine;
+        prev.tokenCount = combinedTokens;
+        continue;
+      }
+    }
+    processed.push(chunk);
+  }
+  return processed;
+}
+function splitOversizedChunk(chunk, targetTokens) {
+  const lines = chunk.text.split("\n");
+  const subChunks = [];
+  let currentLines = [];
+  let currentTokens = 0;
+  let chunkStartLine = chunk.startLine;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const lineTokens = estimateTokens(line);
+    if (currentTokens + lineTokens > targetTokens && currentLines.length > 0) {
+      subChunks.push({
+        text: currentLines.join("\n"),
+        startLine: chunkStartLine,
+        endLine: chunkStartLine + currentLines.length - 1,
+        symbolName: chunk.symbolName + ` (part ${subChunks.length + 1})`,
+        symbolType: chunk.symbolType,
+        tokenCount: currentTokens
+      });
+      currentLines = [];
+      currentTokens = 0;
+      chunkStartLine = chunk.startLine + i;
+    }
+    currentLines.push(line);
+    currentTokens += lineTokens;
+  }
+  if (currentLines.length > 0) {
+    subChunks.push({
+      text: currentLines.join("\n"),
+      startLine: chunkStartLine,
+      endLine: chunk.endLine,
+      symbolName: subChunks.length > 0 ? chunk.symbolName + ` (part ${subChunks.length + 1})` : chunk.symbolName,
+      symbolType: chunk.symbolType,
+      tokenCount: currentTokens
+    });
+  }
+  return subChunks;
+}
+
+// src/text/chunker.js
+var log4 = createLogger("Chunker");
+var MIN_LINES_BEFORE_SPLIT = 3;
+var MIN_CHUNK_LENGTH = 20;
+var chunkingStats = {
+  treeSitter: { total: 0, byExt: {} },
+  regex: { total: 0, byExt: {} },
+  reset() {
+    this.treeSitter = { total: 0, byExt: {} };
+    this.regex = { total: 0, byExt: {} };
+  }
+};
+function getChunkingStats() {
+  return {
+    treeSitter: {
+      total: chunkingStats.treeSitter.total,
+      byExt: { ...chunkingStats.treeSitter.byExt }
+    },
+    regex: {
+      total: chunkingStats.regex.total,
+      byExt: { ...chunkingStats.regex.byExt }
+    }
+  };
+}
+function resetChunkingStats() {
+  chunkingStats.reset();
+}
+async function smartChunk(content, file, config3) {
+  const ext = path7.extname(file).slice(1).toLowerCase();
+  const { targetTokens } = getChunkingParams(config3.embeddingModel);
+  try {
+    const astChunks = await astChunk(content, ext, { targetTokens });
+    if (astChunks && astChunks.length > 0) {
+      chunkingStats.treeSitter.total++;
+      chunkingStats.treeSitter.byExt[ext] = (chunkingStats.treeSitter.byExt[ext] || 0) + 1;
+      return astChunks.map((chunk) => enrichChunkWithContext(chunk, file, content));
+    }
+  } catch (err) {
+    if (process.env.DEBUG) {
+      log4.debug(`AST failed for ${file}: ${err.message}`);
+    }
+  }
+  chunkingStats.regex.total++;
+  chunkingStats.regex.byExt[ext] = (chunkingStats.regex.byExt[ext] || 0) + 1;
+  return regexChunk(content, file, config3);
+}
+function enrichChunkWithContext(chunk, file, content) {
+  const contextLines = [];
+  const basename = path7.basename(file);
+  contextLines.push(`// File: ${basename}`);
+  const headerLines = content.split("\n").slice(0, 30);
+  const imports = headerLines.filter((line) => /^(import|from|require|use|using|package|#include)/.test(line.trim())).slice(0, 3);
+  if (imports.length > 0) {
+    imports.forEach((i) => contextLines.push(`// ${i.trim()}`));
+  }
+  if (chunk.parentName && chunk.parentType) {
+    const parentDesc = chunk.parentType.replace(/_/g, " ");
+    contextLines.push(`// In ${parentDesc}: ${chunk.parentName}`);
+  }
+  if (chunk.symbolName && chunk.symbolName !== "anonymous") {
+    if (chunk.signature) {
+      contextLines.push(`// ${chunk.signature}`);
+    } else {
+      contextLines.push(`// ${chunk.symbolType}: ${chunk.symbolName}`);
+    }
+  }
+  if (chunk.docComment) {
+    const docLines = chunk.docComment.split("\n").slice(0, 2);
+    const docSummary = docLines.map((l) => `// ${l.trim()}`).join("\n");
+    contextLines.push(docSummary);
+  }
+  const contextHeader = contextLines.join("\n");
+  return {
+    ...chunk,
+    text: contextHeader + "\n\n" + chunk.text,
+    rawText: chunk.text,
+    // Preserve enhanced metadata for diagnostics
+    hasParentContext: !!chunk.parentName,
+    hasDocComment: !!chunk.docComment,
+    hasSignature: !!chunk.signature
+  };
+}
+function regexChunk(content, file, config3) {
+  const lines = content.split("\n");
+  const chunks = [];
+  const ext = path7.extname(file);
+  const { targetTokens, overlapTokens } = getChunkingParams(config3.embeddingModel);
+  const langPattern = getChunkingPattern(ext.slice(1));
+  let currentChunk = [];
+  let chunkStartLine = 0;
+  let currentTokenCount = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const lineTokens = estimateTokens(line);
+    const wouldExceedLimit = currentTokenCount + lineTokens > targetTokens;
+    const isNaturalBoundary = langPattern.test(line.trim()) && currentChunk.length > MIN_LINES_BEFORE_SPLIT;
+    const shouldSplit = wouldExceedLimit || isNaturalBoundary && currentTokenCount > targetTokens * 0.6;
+    if (shouldSplit && currentChunk.length > 0) {
+      const chunkText = currentChunk.join("\n");
+      if (chunkText.trim().length > MIN_CHUNK_LENGTH) {
+        chunks.push({
+          text: chunkText,
+          startLine: chunkStartLine + 1,
+          endLine: i,
+          tokenCount: currentTokenCount
+        });
+      }
+      let overlapLines = [];
+      let overlapTokensCount = 0;
+      if (!isNaturalBoundary && wouldExceedLimit) {
+        for (let j = currentChunk.length - 1; j >= 0 && overlapTokensCount < overlapTokens; j--) {
+          const lineT = estimateTokens(currentChunk[j]);
+          if (overlapTokensCount + lineT <= overlapTokens) {
+            overlapLines.unshift(currentChunk[j]);
+            overlapTokensCount += lineT;
+          } else {
+            break;
+          }
+        }
+      }
+      currentChunk = overlapLines;
+      currentTokenCount = overlapTokensCount;
+      chunkStartLine = i - overlapLines.length;
+    }
+    currentChunk.push(line);
+    currentTokenCount += lineTokens;
+  }
+  if (currentChunk.length > 0) {
+    const chunkText = currentChunk.join("\n");
+    if (chunkText.trim().length > MIN_CHUNK_LENGTH) {
+      chunks.push({
+        text: chunkText,
+        startLine: chunkStartLine + 1,
+        endLine: lines.length,
+        tokenCount: currentTokenCount
+      });
+    }
+  }
+  return chunks;
+}
+
+// src/search/symbol-patterns.js
+var SYMBOL_PATTERNS = {
+  // JavaScript/TypeScript
+  js: [
+    /(?:export\s+)?(?:async\s+)?function\s+(\w+)/g,
+    /(?:export\s+)?class\s+(\w+)/g,
+    /(?:export\s+)?const\s+(\w+)\s*=/g,
+    /(?:export\s+)?let\s+(\w+)\s*=/g,
+    /(?:export\s+)?(?:async\s+)?(\w+)\s*[=:]\s*(?:async\s+)?\([^)]*\)\s*=>/g,
+    /(\w+)\s*:\s*(?:async\s+)?function/g,
+    /(\w+)\s*:\s*\([^)]*\)\s*=>/g
+  ],
+  // Python
+  py: [
+    /def\s+(\w+)\s*\(/g,
+    /class\s+(\w+)/g,
+    /(\w+)\s*=\s*lambda/g
+  ],
+  // Java/Kotlin/C#
+  java: [
+    /(?:public|private|protected)?\s*(?:static\s+)?(?:final\s+)?(?:\w+\s+)+(\w+)\s*\(/g,
+    /class\s+(\w+)/g,
+    /interface\s+(\w+)/g,
+    /enum\s+(\w+)/g
+  ],
+  // Go
+  go: [
+    /func\s+(?:\([^)]+\)\s+)?(\w+)/g,
+    /type\s+(\w+)\s+(?:struct|interface)/g
+  ],
+  // Rust
+  rs: [
+    /fn\s+(\w+)/g,
+    /struct\s+(\w+)/g,
+    /enum\s+(\w+)/g,
+    /trait\s+(\w+)/g,
+    /impl\s+(?:<[^>]+>\s+)?(\w+)/g
+  ],
+  // Ruby
+  rb: [
+    /def\s+(\w+)/g,
+    /class\s+(\w+)/g,
+    /module\s+(\w+)/g
+  ],
+  // PHP
+  php: [
+    /function\s+(\w+)/g,
+    /class\s+(\w+)/g,
+    /interface\s+(\w+)/g,
+    /trait\s+(\w+)/g
+  ]
+};
+var EXTENSION_TO_PATTERN = {
+  js: "js",
+  jsx: "js",
+  ts: "js",
+  tsx: "js",
+  mjs: "js",
+  cjs: "js",
+  py: "py",
+  pyw: "py",
+  java: "java",
+  kt: "java",
+  scala: "java",
+  cs: "java",
+  go: "go",
+  rs: "rs",
+  rb: "rb",
+  rake: "rb",
+  php: "php",
+  phtml: "php"
+};
+function getPatternsForExtension(ext) {
+  const key = EXTENSION_TO_PATTERN[ext] || "js";
+  return SYMBOL_PATTERNS[key] || SYMBOL_PATTERNS.js;
+}
+function splitIdentifier(text) {
+  return text.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").replace(/_/g, " ").replace(/-/g, " ").toLowerCase().trim();
+}
+function extractSymbols(content, ext = "js") {
+  const patterns = getPatternsForExtension(ext);
+  const symbolWords = /* @__PURE__ */ new Set();
+  for (const pattern of patterns) {
+    pattern.lastIndex = 0;
+    let match;
+    while ((match = pattern.exec(content)) !== null) {
+      const symbolName = match[1];
+      if (!symbolName || symbolName.length < 2) continue;
+      const words = splitIdentifier(symbolName).split(/\s+/);
+      for (const word of words) {
+        if (word.length >= 2) {
+          symbolWords.add(word);
+        }
+      }
+    }
+  }
+  return Array.from(symbolWords);
+}
+
+// src/indexing/worker-pool.js
+import path8 from "path";
+import fs8 from "fs";
+import os2 from "os";
+import { Worker } from "worker_threads";
+import { fileURLToPath as fileURLToPath2 } from "url";
+var __dirname2 = path8.dirname(fileURLToPath2(import.meta.url));
+var WORKER_INIT_TIMEOUT_MS = 12e4;
+var WORKER_BATCH_TIMEOUT_MS = 3e5;
+function findWorkerPath() {
+  const candidates = [
+    // Source: when running from src/indexing/worker-pool.js
+    path8.join(__dirname2, "../embedding/worker.js"),
+    // Bundled: worker might be in same directory as bundle
+    path8.join(__dirname2, "worker.js"),
+    // Bundled: worker might be relative to dist
+    path8.join(__dirname2, "embedding", "worker.js")
+  ];
+  for (const candidate of candidates) {
+    if (fs8.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+var WorkerPool = class {
+  /**
+   * @param {Object} config - Configuration object
+   * @param {string} config.embeddingModel - Model name for workers
+   * @param {string|number} config.workerThreads - 'auto' or number of workers
+   * @param {string} [config.device] - Device type (cpu, cuda, etc.)
+   * @param {boolean} [config.verbose] - Enable verbose logging
+   */
+  constructor(config3) {
+    this.config = config3;
+    this.workers = [];
+    this.workerReady = [];
+    this._initialized = false;
+  }
+  /**
+   * Check if worker pool is available and has active workers
+   * @returns {boolean}
+   */
+  get isAvailable() {
+    return this._initialized && this.workers.length > 0;
+  }
+  /**
+   * Get the number of active workers
+   * @returns {number}
+   */
+  get workerCount() {
+    return this.workers.length;
+  }
+  /**
+   * Initialize worker thread pool for parallel embedding.
+   * Skips initialization when GPU is active or single CPU.
+   * @returns {Promise<void>}
+   */
+  async initialize() {
+    if (this.config.device && this.config.device !== "cpu") {
+      indexerLog.info(`GPU mode (${this.config.device}) - using main thread embedder`);
+      this._initialized = true;
+      return;
+    }
+    const numWorkers = this.config.workerThreads === "auto" ? Math.max(1, os2.cpus().length - 1) : this.config.workerThreads || 1;
+    if (numWorkers <= 1) {
+      indexerLog.info("Single-threaded mode (1 CPU detected)");
+      this._initialized = true;
+      return;
+    }
+    const workerPath = findWorkerPath();
+    if (!workerPath) {
+      indexerLog.info("Worker file not found, falling back to single-threaded mode");
+      this._initialized = true;
+      return;
+    }
+    if (this.config.verbose) {
+      indexerLog.info(`Worker config: workerThreads=${this.config.workerThreads}, resolved to ${numWorkers}`);
+      indexerLog.info(`Worker path: ${workerPath}`);
+    }
+    indexerLog.info(`Initializing ${numWorkers} worker threads...`);
+    for (let i = 0; i < numWorkers; i++) {
+      try {
+        const worker = new Worker(workerPath, {
+          workerData: {
+            embeddingModel: this.config.embeddingModel,
+            dtype: this.config.dtype,
+            verbose: this.config.verbose
+          }
+        });
+        const readyPromise = new Promise((resolve, reject) => {
+          const timeout = setTimeout(() => reject(new Error("Worker init timeout")), WORKER_INIT_TIMEOUT_MS);
+          worker.once("message", (msg) => {
+            clearTimeout(timeout);
+            if (msg.type === "ready") {
+              resolve(worker);
+            } else if (msg.type === "error") {
+              reject(new Error(msg.error));
+            }
+          });
+          worker.once("error", (err) => {
+            clearTimeout(timeout);
+            reject(err);
+          });
+        });
+        this.workers.push(worker);
+        this.workerReady.push(readyPromise);
+      } catch (err) {
+        indexerLog.info(`Failed to create worker ${i}: ${err.message}`);
+      }
+    }
+    try {
+      await Promise.all(this.workerReady);
+      indexerLog.info(`${this.workers.length} workers ready`);
+      if (this.config.verbose) {
+        indexerLog.info(`Each worker loaded model: ${this.config.embeddingModel}`);
+      }
+      this._initialized = true;
+    } catch (err) {
+      indexerLog.info(`Worker initialization failed: ${err.message}, falling back to single-threaded`);
+      this.terminate();
+    }
+  }
+  /**
+   * Terminate all worker threads and clean up resources.
+   */
+  terminate() {
+    for (const worker of this.workers) {
+      worker.postMessage({ type: "shutdown" });
+    }
+    this.workers = [];
+    this.workerReady = [];
+    this._initialized = false;
+  }
+  /**
+   * Process chunks using worker thread pool with timeout and error recovery.
+   * Returns structured results with success/failure tracking.
+   * 
+   * @param {Array<Object>} allChunks - Chunks to process
+   * @param {Object} processor - Fallback processor for failed batches
+   * @returns {Promise<Array<Object>>} Processed results
+   */
+  async processChunks(allChunks, processor2) {
+    if (this.workers.length === 0) {
+      return processor2.processChunks(allChunks);
+    }
+    const results = [];
+    const chunkSize = Math.ceil(allChunks.length / this.workers.length);
+    const workerPromises = [];
+    if (this.config.verbose) {
+      indexerLog.info(`Distributing ${allChunks.length} chunks across ${this.workers.length} workers (~${chunkSize} chunks each)`);
+    }
+    for (let i = 0; i < this.workers.length; i++) {
+      const workerChunks = allChunks.slice(i * chunkSize, (i + 1) * chunkSize);
+      if (workerChunks.length === 0) continue;
+      if (this.config.verbose) {
+        indexerLog.info(`Worker ${i}: processing ${workerChunks.length} chunks`);
+      }
+      const promise = this._processWorkerBatch(i, workerChunks);
+      workerPromises.push(promise);
+    }
+    const workerResults = await Promise.all(workerPromises);
+    const failedChunks = [];
+    for (let i = 0; i < workerResults.length; i++) {
+      const result = workerResults[i];
+      if (!result.failed && result.results.length > 0) {
+        results.push(...result.results);
+      } else if (result.failed && result.chunks && result.chunks.length > 0) {
+        failedChunks.push(...result.chunks);
+        if (result.error) {
+          indexerLog.debug(`Worker batch ${i} failed: ${result.error}`);
+        }
+      }
+    }
+    if (failedChunks.length > 0) {
+      indexerLog.info(`Retrying ${failedChunks.length} chunks with processor fallback...`);
+      const retryResults = await processor2.processChunks(failedChunks);
+      results.push(...retryResults);
+    }
+    return results;
+  }
+  /**
+   * Process a batch of chunks on a single worker with timeout handling.
+   * @private
+   * @param {number} workerIndex - Index of the worker
+   * @param {Array<Object>} workerChunks - Chunks to process
+   * @returns {Promise<Object>} Structured result with success/failure info
+   */
+  _processWorkerBatch(workerIndex, workerChunks) {
+    return new Promise((resolve) => {
+      const worker = this.workers[workerIndex];
+      const batchId = `batch-${workerIndex}-${Date.now()}`;
+      let cleanedUp = false;
+      const cleanup = () => {
+        if (cleanedUp) return;
+        cleanedUp = true;
+        clearTimeout(timeout);
+        worker.off("message", handler);
+        worker.off("error", errorHandler);
+      };
+      const timeout = setTimeout(() => {
+        cleanup();
+        indexerLog.info(`Worker ${workerIndex} timed out, falling back to single-threaded for this batch`);
+        resolve({ results: [], failed: true, error: "timeout", chunks: workerChunks });
+      }, WORKER_BATCH_TIMEOUT_MS);
+      const handler = (msg) => {
+        if (msg.batchId === batchId) {
+          cleanup();
+          if (msg.type === "results") {
+            resolve({ results: msg.results, failed: false, error: null, chunks: workerChunks });
+          } else if (msg.type === "error") {
+            indexerLog.info(`Worker ${workerIndex} error: ${msg.error}`);
+            resolve({ results: [], failed: true, error: msg.error, chunks: workerChunks });
+          }
+        }
+      };
+      const errorHandler = (err) => {
+        cleanup();
+        indexerLog.info(`Worker ${workerIndex} crashed: ${err.message}`);
+        resolve({ results: [], failed: true, error: err.message, chunks: workerChunks });
+      };
+      worker.once("error", errorHandler);
+      worker.on("message", handler);
+      worker.postMessage({ type: "process", chunks: workerChunks, batchId });
+    });
+  }
+};
+
+// src/indexing/file-discovery.js
+import { fdir } from "fdir";
+import fs9 from "fs/promises";
+import path9 from "path";
+import ignore from "ignore";
+var FileDiscovery = class {
+  /**
+   * @param {Object} config - Configuration object
+   * @param {string} config.searchDirectory - Root directory to search
+   * @param {Array<string>} config.fileExtensions - File extensions to include
+   * @param {Array<string>} config.excludePatterns - Gitignore-style exclude patterns
+   * @param {boolean} [config.verbose] - Enable verbose logging
+   */
+  constructor(config3) {
+    this.config = config3;
+    this.ig = null;
+    this.extensions = null;
+    this.excludeDirs = null;
+  }
+  /**
+   * Load and compile ignore patterns including .gitignore.
+   * @returns {Promise<void>}
+   */
+  async loadIgnorePatterns() {
+    this.extensions = new Set(this.config.fileExtensions.map((ext) => `.${ext}`));
+    this.ig = ignore();
+    this.ig.add(this.config.excludePatterns);
+    this.ig.add(".workspace-semantic-index-cache/");
+    try {
+      const gitignorePath = path9.join(this.config.searchDirectory, ".gitignore");
+      const gitignoreContent = await fs9.readFile(gitignorePath, "utf-8");
+      this.ig.add(gitignoreContent);
+      if (this.config.verbose) {
+        indexerLog.info("Loaded .gitignore patterns");
+      }
+    } catch {
+    }
+    if (this.config.verbose) {
+      indexerLog.info(`Using ${this.config.excludePatterns.length + 1} exclude patterns`);
+    }
+    this.excludeDirs = /* @__PURE__ */ new Set([
+      "node_modules",
+      ".git",
+      ".next",
+      "dist",
+      "build",
+      ".cache",
+      ".workspace-semantic-index-cache",
+      ".turbo",
+      ".pnpm-store",
+      "__pycache__",
+      "venv",
+      ".venv",
+      "target",
+      "bin",
+      "obj",
+      "out",
+      "coverage",
+      ".idea",
+      ".vscode",
+      ".vs",
+      "vendor",
+      "bower_components"
+    ]);
+    for (const pattern of this.config.excludePatterns) {
+      const match = pattern.match(/^([^/*]+)\/?$/);
+      if (match) {
+        this.excludeDirs.add(match[1]);
+      }
+    }
+  }
+  /**
+   * Check if a path should be ignored.
+   * @param {string} relativePath - Path relative to search directory
+   * @returns {boolean} True if path should be ignored
+   */
+  isIgnored(relativePath) {
+    return this.ig ? this.ig.ignores(relativePath) : false;
+  }
+  /**
+   * Discover all files matching the configured criteria.
+   * Uses fdir for fast directory crawling with early directory exclusion.
+   * 
+   * @returns {Promise<Array<string>>} Array of absolute file paths
+   */
+  async discover() {
+    const startTime = Date.now();
+    if (!this.ig) {
+      await this.loadIgnorePatterns();
+    }
+    const api = new fdir().withFullPaths().exclude((dirName) => this.excludeDirs.has(dirName)).filter((filePath) => {
+      if (!this.extensions.has(path9.extname(filePath))) {
+        return false;
+      }
+      const relativePath = path9.relative(this.config.searchDirectory, filePath);
+      return !this.ig.ignores(relativePath);
+    }).crawl(this.config.searchDirectory);
+    const files = await api.withPromise();
+    indexerLog.info(`File discovery: ${files.length} files in ${Date.now() - startTime}ms`);
+    return files;
+  }
+};
+
+// src/indexing/file-change-detector.js
+import fs10 from "fs/promises";
+
+// src/utils/hash.js
+import crypto from "crypto";
+function hashContent(content) {
+  return crypto.createHash("sha256").update(content).digest("hex");
+}
+
+// src/indexing/file-change-detector.js
+var FileChangeDetector = class {
+  /**
+   * @param {Object} cache - Cache instance with getFileHash/setFileHash methods
+   * @param {Object} config - Configuration object
+   * @param {number} config.maxFileSize - Maximum file size to process
+   * @param {boolean} [config.verbose] - Enable verbose logging
+   */
+  constructor(cache2, config3) {
+    this.cache = cache2;
+    this.config = config3;
+  }
+  /**
+   * Check if a single file has changed using two-phase hash strategy.
+   * 
+   * @param {string} file - Absolute file path
+   * @returns {Promise<Object|null>} File info if changed, null if unchanged
+   */
+  async checkFile(file) {
+    try {
+      const stats = await fs10.stat(file);
+      if (stats.isDirectory()) {
+        return null;
+      }
+      if (stats.size > this.config.maxFileSize) {
+        return null;
+      }
+      const quickHash = `${stats.mtimeMs}:${stats.size}`;
+      const cachedHash = this.cache.getFileHash(file);
+      if (cachedHash && cachedHash.startsWith(quickHash + ":")) {
+        return null;
+      }
+      const content = await fs10.readFile(file, "utf-8");
+      const contentHash = hashContent(content);
+      const fullHash = `${quickHash}:${contentHash}`;
+      if (cachedHash) {
+        const cachedContentHash = cachedHash.split(":")[2];
+        if (cachedContentHash === contentHash) {
+          this.cache.setFileHash(file, fullHash);
+          return null;
+        }
+      }
+      return { file, content, hash: fullHash };
+    } catch {
+      return null;
+    }
+  }
+  /**
+   * Update the hash for a file in the cache.
+   * 
+   * @param {string} file - Absolute file path
+   * @param {string} hash - Hash to store
+   */
+  updateHash(file, hash) {
+    this.cache.setFileHash(file, hash);
+  }
+  /**
+   * Filter a list of files to only those that have changed.
+   * Uses batch processing for efficiency with large file sets.
+   * 
+   * @param {Array<string>} files - Array of file paths to check
+   * @returns {Promise<Array<Object>>} Array of changed files with content and hash
+   */
+  async filterChanged(files) {
+    const startTime = Date.now();
+    const filesToProcess = [];
+    const skippedCount = { unchanged: 0, tooLarge: 0, error: 0, quickSkip: 0 };
+    const BATCH_SIZE = 500;
+    for (let i = 0; i < files.length; i += BATCH_SIZE) {
+      const batch = files.slice(i, i + BATCH_SIZE);
+      const results = await Promise.all(
+        batch.map(async (file) => {
+          try {
+            const stats = await fs10.stat(file);
+            if (stats.isDirectory()) {
+              return null;
+            }
+            if (stats.size > this.config.maxFileSize) {
+              skippedCount.tooLarge++;
+              return null;
+            }
+            const quickHash = `${stats.mtimeMs}:${stats.size}`;
+            const cachedHash = this.cache.getFileHash(file);
+            if (cachedHash && cachedHash.startsWith(quickHash + ":")) {
+              skippedCount.quickSkip++;
+              return null;
+            }
+            const content = await fs10.readFile(file, "utf-8");
+            const contentHash = hashContent(content);
+            const fullHash = `${quickHash}:${contentHash}`;
+            if (cachedHash) {
+              const cachedContentHash = cachedHash.split(":")[2];
+              if (cachedContentHash === contentHash) {
+                this.cache.setFileHash(file, fullHash);
+                skippedCount.unchanged++;
+                return null;
+              }
+            }
+            return { file, content, hash: fullHash };
+          } catch {
+            skippedCount.error++;
+            return null;
+          }
+        })
+      );
+      for (const result of results) {
+        if (result) filesToProcess.push(result);
+      }
+    }
+    const totalSkipped = skippedCount.quickSkip + skippedCount.unchanged;
+    indexerLog.info(`Pre-filter: ${filesToProcess.length} changed, ${totalSkipped} unchanged (${skippedCount.quickSkip} quick, ${skippedCount.unchanged} content-match), ${skippedCount.tooLarge} too large, ${skippedCount.error} errors (${Date.now() - startTime}ms)`);
+    return filesToProcess;
+  }
+};
+
+// src/indexing/file-watcher.js
+import watcher from "@parcel/watcher";
+import path10 from "path";
+import ignore2 from "ignore";
+var FileWatcher = class {
+  /**
+   * @param {Object} config - Configuration object
+   * @param {string} config.searchDirectory - Directory to watch
+   * @param {Array<string>} config.fileExtensions - Extensions to watch
+   * @param {Array<string>} [config.excludePatterns] - Patterns to exclude
+   * @param {boolean} [config.verbose] - Enable verbose logging
+   */
+  constructor(config3) {
+    this.config = config3;
+    this._subscription = null;
+    this._active = false;
+    this._error = null;
+    this._pendingEvents = /* @__PURE__ */ new Map();
+    this._validExtensions = new Set(config3.fileExtensions.map((ext) => `.${ext}`));
+    this._ig = ignore2().add(config3.excludePatterns || []);
+  }
+  /**
+   * Check if the watcher is currently active.
+   * @returns {boolean}
+   */
+  get isActive() {
+    return this._active;
+  }
+  /**
+   * Get the last error that occurred, if any.
+   * @returns {string|null}
+   */
+  get lastError() {
+    return this._error;
+  }
+  /**
+   * Start watching for file changes.
+   * 
+   * @param {Object} handlers - Event handlers
+   * @param {Function} handlers.onFileChange - Called when file is created/updated (filePath, eventType)
+   * @param {Function} handlers.onFileDelete - Called when file is deleted (filePath)
+   * @param {Function} [handlers.shouldSkip] - Optional predicate to skip events (returns boolean)
+   * @returns {Promise<void>}
+   */
+  async start(handlers) {
+    const { onFileChange, onFileDelete, shouldSkip } = handlers;
+    const handleFileChange = (filePath, eventType) => {
+      if (this._pendingEvents.has(filePath)) {
+        clearTimeout(this._pendingEvents.get(filePath));
+      }
+      this._pendingEvents.set(filePath, setTimeout(async () => {
+        this._pendingEvents.delete(filePath);
+        if (shouldSkip && shouldSkip()) {
+          if (this.config.verbose) {
+            const relativePath2 = path10.relative(this.config.searchDirectory, filePath);
+            indexerLog.debug(`Skipping file change during indexAll: ${relativePath2}`);
+          }
+          return;
+        }
+        const relativePath = path10.relative(this.config.searchDirectory, filePath);
+        indexerLog.info(`File ${eventType}: ${relativePath}`);
+        await onFileChange(filePath);
+      }, 300));
+    };
+    try {
+      const subscription = await watcher.subscribe(
+        this.config.searchDirectory,
+        (err, events) => {
+          if (err) {
+            this._error = err.message;
+            indexerLog.error(`File watcher error: ${err.message}`);
+            return;
+          }
+          for (const event of events) {
+            const filePath = event.path;
+            const ext = path10.extname(filePath);
+            if (!this._validExtensions.has(ext)) continue;
+            const relativePath = path10.relative(this.config.searchDirectory, filePath);
+            if (this._ig.ignores(relativePath)) continue;
+            if (event.type === "create" || event.type === "update") {
+              handleFileChange(filePath, event.type === "create" ? "added" : "changed");
+            } else if (event.type === "delete") {
+              indexerLog.info(`File deleted: ${relativePath}`);
+              onFileDelete(filePath);
+            }
+          }
+        },
+        {
+          // Ignore patterns as globs
+          ignore: this.config.excludePatterns || []
+        }
+      );
+      this._subscription = subscription;
+      this._active = true;
+      this._error = null;
+      indexerLog.info("File watcher enabled for incremental indexing");
+    } catch (err) {
+      this._active = false;
+      this._error = err.message;
+      indexerLog.error(`Failed to start file watcher: ${err.message}`);
+    }
+  }
+  /**
+   * Stop watching for file changes and clean up resources.
+   * @returns {Promise<void>}
+   */
+  async stop() {
+    for (const timeout of this._pendingEvents.values()) {
+      clearTimeout(timeout);
+    }
+    this._pendingEvents.clear();
+    if (this._subscription) {
+      try {
+        await this._subscription.unsubscribe();
+      } catch (err) {
+        indexerLog.error(`Error stopping file watcher: ${err.message}`);
+      }
+      this._subscription = null;
+    }
+    this._active = false;
+    indexerLog.info("File watcher stopped");
+  }
+};
+
+// src/indexing/progress-reporter.js
+var ProgressReporter = class {
+  /**
+   * @param {Object} [server] - MCP server instance (optional)
+   */
+  constructor(server2 = null) {
+    this._server = server2;
+  }
+  /**
+   * Set or update the MCP server instance.
+   * @param {Object} server - MCP server instance
+   */
+  setServer(server2) {
+    this._server = server2;
+  }
+  /**
+   * Get the current server instance.
+   * @returns {Object|null}
+   */
+  get server() {
+    return this._server;
+  }
+  /**
+   * Send a progress notification to connected MCP clients.
+   * Silently ignores errors if client doesn't support progress notifications.
+   * 
+   * @param {number} progress - Current progress value
+   * @param {number} total - Total progress value (for percentage calculation)
+   * @param {string} message - Human-readable progress message
+   */
+  send(progress, total, message) {
+    if (this._server) {
+      try {
+        this._server.sendNotification("notifications/progress", {
+          progressToken: "indexing",
+          progress,
+          total,
+          message
+        });
+      } catch {
+      }
+    }
+  }
+  /**
+   * Send a completion notification (100% progress).
+   * 
+   * @param {string} message - Completion message
+   */
+  complete(message) {
+    this.send(100, 100, message);
+  }
+  /**
+   * Send a discovery phase progress update.
+   * 
+   * @param {number} fileCount - Number of files discovered
+   */
+  sendDiscoveryComplete(fileCount) {
+    this.send(5, 100, `Discovered ${fileCount} files`);
+  }
+  /**
+   * Send a filtering phase progress update.
+   * 
+   * @param {number} changedCount - Number of changed files to process
+   */
+  sendFilteringComplete(changedCount) {
+    this.send(10, 100, `Processing ${changedCount} changed files`);
+  }
+  /**
+   * Send an indexing progress update.
+   * 
+   * @param {number} processed - Files processed so far
+   * @param {number} total - Total files to process
+   */
+  sendIndexingProgress(processed, total) {
+    const progressPercent = Math.floor(10 + processed / total * 85);
+    this.send(progressPercent, 100, `Indexed ${processed}/${total} files`);
+  }
+};
+
+// src/indexing/indexer.js
+var CodebaseIndexer = class {
+  /**
+   * @param {Object} processor - EmbeddingProcessor instance
+   * @param {Object} cache - Cache instance
+   * @param {Object} config - Configuration object
+   * @param {Object} [server] - MCP server instance (optional)
+   */
+  constructor(processor2, cache2, config3, server2 = null) {
+    this.processor = processor2;
+    this.cache = cache2;
+    this.config = config3;
+    this.isIndexing = false;
+    this.workerPool = new WorkerPool(config3);
+    this.fileDiscovery = new FileDiscovery(config3);
+    this.changeDetector = new FileChangeDetector(cache2, config3);
+    this.fileWatcher = new FileWatcher(config3);
+    this.progressReporter = new ProgressReporter(server2);
+    this.watcher = null;
+    this.workers = [];
+    this.workerReady = [];
+  }
+  /**
+   * Check watcher active status.
+   * @returns {boolean}
+   */
+  get watcherActive() {
+    return this.fileWatcher.isActive;
+  }
+  /**
+   * Get watcher error.
+   * @returns {string|null}
+   */
+  get watcherError() {
+    return this.fileWatcher.lastError;
+  }
+  /**
+   * Initialize worker thread pool for parallel embedding.
+   * @returns {Promise<void>}
+   */
+  async initializeWorkers() {
+    await this.workerPool.initialize();
+    this.workers = this.workerPool.workers;
+    this.workerReady = this.workerPool.workerReady;
+  }
+  /**
+   * Terminate all worker threads.
+   */
+  terminateWorkers() {
+    this.workerPool.terminate();
+    this.workers = [];
+    this.workerReady = [];
+  }
+  /**
+   * Ensure the embedding processor is ready.
+   * @returns {Promise<void>}
+   */
+  async ensureProcessorReady() {
+    if (this.processor?.initialized) return;
+    if (this.processor && !this.processor.initialized) {
+      const startTime = Date.now();
+      await this.processor.initialize();
+      if (this.config.verbose) {
+        indexerLog.info(`Processor initialized in ${Date.now() - startTime}ms`);
+      }
+    }
+  }
+  /**
+   * Index a single file.
+   * @param {string} file - Absolute file path
+   * @returns {Promise<number>} Number of chunks added
+   */
+  async indexFile(file) {
+    const fileName = path11.basename(file);
+    try {
+      const fileInfo = await this.changeDetector.checkFile(file);
+      if (!fileInfo) {
+        if (this.config.verbose) {
+          indexerLog.info(`Skipped ${fileName} (unchanged or too large)`);
+        }
+        return 0;
+      }
+      const { content, hash } = fileInfo;
+      this.cache.removeFileFromStore(file);
+      const chunks = await smartChunk(content, file, this.config);
+      let addedChunks = 0;
+      if (chunks.length > 1 && this.processor.supportsBatching()) {
+        try {
+          const results = await this.processor.processChunks(chunks.map((c) => ({
+            text: c.text,
+            file,
+            startLine: c.startLine,
+            endLine: c.endLine
+          })));
+          const ext = path11.extname(file).slice(1);
+          for (const result of results) {
+            if (result.success) {
+              this.cache.addToStore({
+                file,
+                startLine: result.startLine,
+                endLine: result.endLine,
+                content: result.content,
+                vector: result.vector,
+                norm: result.norm,
+                symbols: extractSymbols(result.content, ext)
+              });
+              addedChunks++;
+            } else {
+              indexerLog.warn(`Failed to embed chunk in ${fileName}:`, result.error);
+            }
+          }
+        } catch (batchError) {
+          indexerLog.warn(`Batch failed for ${fileName}:`, batchError.message);
+        }
+      } else {
+        const ext = path11.extname(file).slice(1);
+        for (const chunk of chunks) {
+          try {
+            const { vector, norm } = await this.processor.embedSingle(chunk.text);
+            this.cache.addToStore({
+              file,
+              startLine: chunk.startLine,
+              endLine: chunk.endLine,
+              content: chunk.text,
+              vector,
+              norm,
+              symbols: extractSymbols(chunk.text, ext)
+            });
+            addedChunks++;
+          } catch (embeddingError) {
+            indexerLog.warn(`Failed to embed chunk in ${fileName}:`, embeddingError.message);
+          }
+        }
+      }
+      this.cache.setFileHash(file, hash);
+      if (this.config.verbose) {
+        indexerLog.info(`Completed ${fileName} (${addedChunks} chunks)`);
+      }
+      return addedChunks;
+    } catch (error) {
+      indexerLog.error(`Error indexing ${fileName}:`, error);
+      return 0;
+    }
+  }
+  /**
+   * Index all files in the configured directory.
+   * @param {boolean} [force=false] - Force reindex even if unchanged
+   * @returns {Promise<Object>} Indexing result
+   */
+  async indexAll(force = false) {
+    if (this.isIndexing) {
+      indexerLog.warn("Indexing already in progress, skipping concurrent request");
+      return { skipped: true, reason: "Indexing already in progress" };
+    }
+    this.isIndexing = true;
+    try {
+      if (force) {
+        indexerLog.info("Force reindex requested: clearing cache");
+        this.cache.setVectorStore([]);
+        this.cache.fileHashes = /* @__PURE__ */ new Map();
+      }
+      const totalStartTime = Date.now();
+      indexerLog.info(`Starting optimized indexing in ${this.config.searchDirectory}...`);
+      resetChunkingStats();
+      const processorReadyPromise = this.ensureProcessorReady();
+      const files = await this.fileDiscovery.discover();
+      await processorReadyPromise;
+      if (files.length === 0) {
+        indexerLog.warn("No files found to index");
+        this.progressReporter.complete("No files found to index");
+        return { skipped: false, filesProcessed: 0, chunksCreated: 0, message: "No files found to index" };
+      }
+      this.progressReporter.sendDiscoveryComplete(files.length);
+      const extensions = [...new Set(files.map((f) => path11.extname(f).slice(1).toLowerCase()))];
+      await treeSitterPool.prefetchGrammarsForExtensions(extensions);
+      if (!force) {
+        this._pruneDeletedFiles(files);
+      }
+      const filesToProcess = await this.changeDetector.filterChanged(files);
+      if (filesToProcess.length === 0) {
+        indexerLog.info("All files unchanged, nothing to index");
+        this.progressReporter.complete("All files up to date");
+        await this.cache.save();
+        const vectorStore2 = this.cache.getVectorStore();
+        return {
+          skipped: false,
+          filesProcessed: 0,
+          chunksCreated: 0,
+          totalFiles: new Set(vectorStore2.map((v) => v.file)).size,
+          totalChunks: vectorStore2.length,
+          message: "All files up to date"
+        };
+      }
+      this.progressReporter.sendFilteringComplete(filesToProcess.length);
+      const { adaptiveBatchSize, useWorkers } = await this._setupProcessingMode(files.length);
+      const { totalChunks, processedFiles } = await this._processFiles(
+        filesToProcess,
+        adaptiveBatchSize,
+        useWorkers
+      );
+      if (useWorkers) {
+        this.terminateWorkers();
+      }
+      const totalTime = ((Date.now() - totalStartTime) / 1e3).toFixed(1);
+      this.progressReporter.send(100, 100, `Complete: ${totalChunks} chunks in ${totalTime}s`);
+      this._logChunkingStats();
+      await this.cache.save();
+      const vectorStore = this.cache.getVectorStore();
+      return {
+        skipped: false,
+        filesProcessed: processedFiles,
+        chunksCreated: totalChunks,
+        totalFiles: new Set(vectorStore.map((v) => v.file)).size,
+        totalChunks: vectorStore.length,
+        duration: totalTime,
+        message: `Indexed ${processedFiles} files (${totalChunks} chunks) in ${totalTime}s`
+      };
+    } finally {
+      this.isIndexing = false;
+    }
+  }
+  /**
+   * Set up file watcher for incremental indexing.
+   */
+  setupFileWatcher() {
+    if (!this.config.watchFiles) return;
+    this.pendingFileEvents = /* @__PURE__ */ new Map();
+    this.fileWatcher.start({
+      onFileChange: async (filePath) => {
+        await this.indexFile(filePath);
+        this.cache.saveDebounced(2e3);
+      },
+      onFileDelete: (filePath) => {
+        this.cache.removeFileFromStore(filePath);
+        this.cache.deleteFileHash(filePath);
+        this.cache.saveDebounced(2e3);
+      },
+      shouldSkip: () => this.isIndexing
+    }).then(() => {
+      this.watcher = this.fileWatcher._subscription;
+    });
+  }
+  /**
+   * Prune deleted/excluded files from cache.
+   * @private
+   */
+  _pruneDeletedFiles(currentFiles) {
+    const currentFilesSet = new Set(currentFiles);
+    const cachedFiles = Array.from(this.cache.fileHashes.keys());
+    let prunedCount = 0;
+    for (const cachedFile of cachedFiles) {
+      if (!currentFilesSet.has(cachedFile)) {
+        this.cache.removeFileFromStore(cachedFile);
+        this.cache.deleteFileHash(cachedFile);
+        prunedCount++;
+      }
+    }
+    if (prunedCount > 0 && this.config.verbose) {
+      indexerLog.info(`Pruned ${prunedCount} deleted/excluded files from index`);
+    }
+  }
+  /**
+   * Determine processing mode (GPU/workers/single-threaded).
+   * @private
+   */
+  async _setupProcessingMode(totalFiles) {
+    const configBatchSize = this.config.fileProcessingBatchSize || this.config.batchSize || 100;
+    const adaptiveBatchSize = totalFiles > 1e4 ? 512 : totalFiles > 1e3 ? 256 : configBatchSize;
+    const isGpuMode = this.config.device && this.config.device !== "cpu";
+    const deviceIsSafe = isWorkerCompatible(this.config.device || "cpu");
+    const onnxThreading = this.config.numThreads !== void 0 && this.config.numThreads !== 1;
+    const useWorkers = deviceIsSafe && !onnxThreading && os3.cpus().length > 1 && (this.config.workerThreads === "auto" || this.config.workerThreads > 1);
+    if (isGpuMode) {
+      indexerLog.info(`GPU mode (${this.config.device}) - using batched processor`);
+    } else if (useWorkers) {
+      await this.initializeWorkers();
+      indexerLog.info(`Multi-threaded mode: ${this.workerPool.workerCount} workers active`);
+    } else if (onnxThreading) {
+      indexerLog.info(`ONNX threading mode (${this.config.numThreads === 0 ? "auto" : this.config.numThreads} threads)`);
+    } else {
+      indexerLog.info(`Single-threaded mode`);
+    }
+    return { adaptiveBatchSize, useWorkers };
+  }
+  /**
+   * Process files in batches.
+   * @private
+   */
+  async _processFiles(filesToProcess, batchSize, useWorkers) {
+    let totalChunks = 0;
+    let processedFiles = 0;
+    let discoveredChunks = 0;
+    const progress = new ProgressBar("Indexer", { debounceMs: 500 });
+    progress.start({
+      totalFiles: filesToProcess.length,
+      totalChunks: 0,
+      filesProcessed: 0,
+      chunksProcessed: 0,
+      currentFile: "Starting..."
+    });
+    indexerLog.info(`Processing ${filesToProcess.length} files (batch size: ${batchSize})`);
+    for (let i = 0; i < filesToProcess.length; i += batchSize) {
+      const batch = filesToProcess.slice(i, i + batchSize);
+      const allChunks = await this._chunkBatch(batch);
+      discoveredChunks = Math.max(discoveredChunks, progress.chunksProcessed + allChunks.length);
+      let results;
+      if (useWorkers && this.workerPool.isAvailable) {
+        results = await this.workerPool.processChunks(allChunks, this.processor);
+      } else {
+        results = await this.processor.processChunks(allChunks);
+      }
+      totalChunks += this._storeResults(results, allChunks);
+      processedFiles += batch.length;
+      discoveredChunks = Math.max(discoveredChunks, totalChunks);
+      progress.update({
+        filesProcessed: processedFiles,
+        chunksProcessed: totalChunks,
+        totalChunks: discoveredChunks,
+        currentFile: "Processing..."
+      });
+      this.progressReporter.sendIndexingProgress(processedFiles, filesToProcess.length);
+    }
+    progress.update({ filesProcessed: filesToProcess.length, chunksProcessed: totalChunks, totalChunks });
+    progress.render();
+    progress.complete(`Indexed ${filesToProcess.length} files, ${totalChunks} chunks`);
+    return { totalChunks, processedFiles };
+  }
+  /**
+   * Generate chunks for a batch of files.
+   * @private
+   * @returns {Promise<Array>}
+   */
+  async _chunkBatch(batch) {
+    const allChunks = [];
+    for (const { file, content, hash } of batch) {
+      this.cache.removeFileFromStore(file);
+      const chunks = await smartChunk(content, file, this.config);
+      for (const chunk of chunks) {
+        allChunks.push({
+          file,
+          text: chunk.text,
+          startLine: chunk.startLine,
+          endLine: chunk.endLine,
+          hash
+        });
+      }
+    }
+    return allChunks;
+  }
+  /**
+   * Store embedding results in cache.
+   * @private
+   */
+  _storeResults(results, allChunks) {
+    const fileToHash = /* @__PURE__ */ new Map();
+    for (const chunk of allChunks) {
+      if (!fileToHash.has(chunk.file)) {
+        fileToHash.set(chunk.file, chunk.hash);
+      }
+    }
+    const fileHashes = /* @__PURE__ */ new Map();
+    let storedCount = 0;
+    for (const result of results) {
+      if (result.success) {
+        this.cache.addToStore({
+          file: result.file,
+          startLine: result.startLine,
+          endLine: result.endLine,
+          content: result.content,
+          vector: result.vector,
+          norm: result.norm
+        });
+        storedCount++;
+      }
+      const hash = fileToHash.get(result.file);
+      if (hash) {
+        fileHashes.set(result.file, hash);
+      }
+    }
+    for (const [file, hash] of fileHashes) {
+      this.cache.setFileHash(file, hash);
+    }
+    return storedCount;
+  }
+  /**
+   * Log chunking statistics showing tree-sitter vs regex usage
+   * @private
+   */
+  _logChunkingStats() {
+    const stats = getChunkingStats();
+    const total = stats.treeSitter.total + stats.regex.total;
+    if (total === 0) return;
+    const tsPercent = (stats.treeSitter.total / total * 100).toFixed(1);
+    indexerLog.info(`Chunking stats: Tree-sitter: ${stats.treeSitter.total}/${total} files (${tsPercent}%), Regex: ${stats.regex.total}/${total}`);
+    if (this.config.verbose) {
+      const tsLangs = Object.entries(stats.treeSitter.byExt).map(([ext, count]) => `${ext}:${count}`).join(", ");
+      if (tsLangs) {
+        indexerLog.info(`[Chunking] Tree-sitter langs: ${tsLangs}`);
+      }
+      const regexLangs = Object.entries(stats.regex.byExt).map(([ext, count]) => `${ext}:${count}`).join(", ");
+      if (regexLangs) {
+        indexerLog.info(`[Chunking] Regex fallback: ${regexLangs}`);
+      }
+    }
+  }
+};
+
+// src/search/hybrid-search.js
+import path12 from "path";
+import { LRUCache } from "lru-cache";
+
+// src/search/query-preprocessor.js
+var CODE_ABBREVIATIONS = {
+  "req": "request",
+  "res": "response",
+  "ctx": "context",
+  "cb": "callback",
+  "fn": "function",
+  "arr": "array",
+  "obj": "object",
+  "str": "string",
+  "num": "number",
+  "bool": "boolean",
+  "idx": "index",
+  "len": "length",
+  "msg": "message",
+  "pwd": "password",
+  "usr": "user",
+  "btn": "button",
+  "img": "image",
+  "src": "source",
+  "dest": "destination",
+  "tmp": "temporary",
+  "prev": "previous",
+  "curr": "current",
+  "cfg": "config",
+  "env": "environment",
+  "err": "error",
+  "auth": "authentication",
+  "admin": "administrator",
+  "db": "database",
+  "api": "interface",
+  "util": "utility",
+  "init": "initialize",
+  "del": "delete",
+  "val": "value",
+  "var": "variable",
+  "param": "parameter",
+  "args": "arguments",
+  "opts": "options",
+  "props": "properties",
+  "desc": "description",
+  "info": "information",
+  "max": "maximum",
+  "min": "minimum",
+  "avg": "average",
+  "cnt": "count",
+  "vec": "vector",
+  "elem": "element",
+  "attr": "attribute",
+  "ref": "reference",
+  "ptr": "pointer",
+  "buf": "buffer",
+  "fmt": "format",
+  "dir": "directory",
+  "ext": "extension"
+};
+function splitCodeIdentifiers(text) {
+  return text.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").replace(/_/g, " ").replace(/-/g, " ").toLowerCase().trim();
+}
+function expandAbbreviations(text) {
+  const words = text.split(/\s+/);
+  return words.map((word) => {
+    const lower = word.toLowerCase();
+    return CODE_ABBREVIATIONS[lower] || word;
+  }).join(" ");
+}
+function preprocessQuery(query, config3 = {}) {
+  let processed = query;
+  processed = splitCodeIdentifiers(processed);
+  processed = expandAbbreviations(processed);
+  const model = config3.embeddingModel || "";
+  if (model.toLowerCase().includes("e5") || model.toLowerCase().includes("bge")) {
+    processed = `query: ${processed}`;
+  }
+  return processed;
+}
+var QueryIntent = {
+  EXACT_NAME: "exact_name",
+  // getUserById, AuthService
+  CONCEPTUAL: "conceptual",
+  // "authentication logic", "database queries"
+  MIXED: "mixed"
+  // "login function", partial identifier
+};
+function detectQueryIntent(query) {
+  const trimmed = query.trim();
+  const isCamelCase = /^[a-z]+[A-Z][a-zA-Z0-9]*$/.test(trimmed);
+  const isPascalCase = /^[A-Z][a-zA-Z0-9]*$/.test(trimmed);
+  const isSnakeCase = /^[a-z]+(_[a-z]+)+$/.test(trimmed);
+  const isKebabCase = /^[a-z]+(-[a-z]+)+$/.test(trimmed);
+  const isSingleWord = /^[a-zA-Z0-9_]+$/.test(trimmed) && !trimmed.includes(" ");
+  const hasSpaces = trimmed.includes(" ");
+  const wordCount = trimmed.split(/\s+/).length;
+  if ((isCamelCase || isPascalCase || isSnakeCase || isKebabCase) && !hasSpaces) {
+    return {
+      intent: QueryIntent.EXACT_NAME,
+      confidence: 0.95,
+      adjustments: {
+        bm25Weight: 0.7,
+        // Favor keyword matching
+        semanticWeight: 0.3,
+        // Reduce semantic
+        exactMatchBoost: 2
+        // Strong exact match boost
+      }
+    };
+  }
+  if (isSingleWord && trimmed.length < 15) {
+    return {
+      intent: QueryIntent.MIXED,
+      confidence: 0.7,
+      adjustments: {
+        bm25Weight: 0.5,
+        semanticWeight: 0.5,
+        exactMatchBoost: 1.5
+      }
+    };
+  }
+  if (hasSpaces && wordCount >= 2) {
+    const hasCodeTerms = /function|class|method|variable|const|let|var|import|export/i.test(trimmed);
+    if (hasCodeTerms) {
+      return {
+        intent: QueryIntent.MIXED,
+        confidence: 0.8,
+        adjustments: {
+          bm25Weight: 0.4,
+          semanticWeight: 0.6,
+          exactMatchBoost: 1.2
+        }
+      };
+    }
+    return {
+      intent: QueryIntent.CONCEPTUAL,
+      confidence: 0.9,
+      adjustments: {
+        bm25Weight: 0.3,
+        semanticWeight: 0.7,
+        exactMatchBoost: 1
+      }
+    };
+  }
+  return {
+    intent: QueryIntent.MIXED,
+    confidence: 0.5,
+    adjustments: {
+      bm25Weight: 0.5,
+      semanticWeight: 0.5,
+      exactMatchBoost: 1.5
+    }
+  };
+}
+
+// src/search/bm25.js
+function tokenize(text) {
+  const tokens = [];
+  let tokenStart = -1;
+  let prevWasLower = false;
+  for (let i = 0; i <= text.length; i++) {
+    const code = i < text.length ? text.charCodeAt(i) : 0;
+    const isLower = code >= 97 && code <= 122;
+    const isUpper = code >= 65 && code <= 90;
+    const isDigit = code >= 48 && code <= 57;
+    const isAlNum = isLower || isUpper || isDigit;
+    const isUnderscore = code === 95;
+    const isHyphen = code === 45;
+    const isBoundary = !isAlNum || isUpper && prevWasLower || // camelCase boundary
+    isUnderscore || isHyphen;
+    if (isBoundary && tokenStart >= 0) {
+      const len = i - tokenStart;
+      if (len >= 1) {
+        tokens.push(text.slice(tokenStart, i).toLowerCase());
+      }
+      tokenStart = -1;
+    }
+    if (isAlNum && tokenStart < 0) {
+      tokenStart = i;
+    }
+    prevWasLower = isLower;
+  }
+  return tokens;
+}
+var BM25 = class {
+  /**
+   * @param {number} k1 - Term frequency saturation parameter (default: 1.5)
+   * @param {number} b - Length normalization parameter (default: 0.75)
+   */
+  constructor(k1 = 1.5, b = 0.75) {
+    this.k1 = k1;
+    this.b = b;
+    this.documents = [];
+    this.docFrequency = /* @__PURE__ */ new Map();
+    this.indexMap = /* @__PURE__ */ new Map();
+    this.avgDocLength = 0;
+    this.totalDocs = 0;
+  }
+  /**
+   * Build BM25 index from documents
+   * @param {string[]} documents - Array of document texts
+   */
+  index(documents) {
+    this.documents = [];
+    this.docFrequency.clear();
+    this.indexMap.clear();
+    let totalLength = 0;
+    for (let i = 0; i < documents.length; i++) {
+      const tokens = tokenize(documents[i]);
+      const tokenSet = new Set(tokens);
+      const tf = /* @__PURE__ */ new Map();
+      for (const token of tokens) {
+        tf.set(token, (tf.get(token) || 0) + 1);
+      }
+      const docEntry = {
+        tokens,
+        length: tokens.length,
+        originalIndex: i,
+        tokenSet,
+        tf
+        // Pre-computed TF map
+      };
+      this.indexMap.set(i, this.documents.length);
+      this.documents.push(docEntry);
+      totalLength += tokens.length;
+      for (const token of tokenSet) {
+        this.docFrequency.set(token, (this.docFrequency.get(token) || 0) + 1);
+      }
+    }
+    this.totalDocs = documents.length;
+    this.avgDocLength = totalLength / (documents.length || 1);
+  }
+  /**
+   * Add a single document to the index incrementally
+   * O(m) where m is tokens in document
+   * 
+   * @param {string} text - Document text
+   * @param {number} originalIndex - Original index for this document
+   */
+  addDocument(text, originalIndex) {
+    const tokens = tokenize(text);
+    const tokenSet = new Set(tokens);
+    const tf = /* @__PURE__ */ new Map();
+    for (const token of tokens) {
+      tf.set(token, (tf.get(token) || 0) + 1);
+    }
+    const doc = {
+      tokens,
+      length: tokens.length,
+      originalIndex,
+      tokenSet,
+      tf
+    };
+    this.indexMap.set(originalIndex, this.documents.length);
+    this.documents.push(doc);
+    for (const token of tokenSet) {
+      this.docFrequency.set(token, (this.docFrequency.get(token) || 0) + 1);
+    }
+    const oldTotalTokens = this.avgDocLength * this.totalDocs;
+    this.totalDocs++;
+    this.avgDocLength = (oldTotalTokens + tokens.length) / this.totalDocs;
+  }
+  /**
+   * Remove a document by its original index
+   * O(m) where m is tokens in the removed document
+   * 
+   * @param {number} originalIndex - Original index of document to remove
+   * @returns {boolean} True if document was found and removed
+   */
+  removeDocument(originalIndex) {
+    const docIdx = this.indexMap.get(originalIndex);
+    if (docIdx === void 0) return false;
+    const doc = this.documents[docIdx];
+    for (const token of doc.tokenSet) {
+      const newCount = (this.docFrequency.get(token) || 1) - 1;
+      if (newCount <= 0) {
+        this.docFrequency.delete(token);
+      } else {
+        this.docFrequency.set(token, newCount);
+      }
+    }
+    const oldTotalTokens = this.avgDocLength * this.totalDocs;
+    this.totalDocs--;
+    this.avgDocLength = this.totalDocs > 0 ? (oldTotalTokens - doc.length) / this.totalDocs : 0;
+    this.documents.splice(docIdx, 1);
+    this.indexMap.delete(originalIndex);
+    for (let i = docIdx; i < this.documents.length; i++) {
+      this.indexMap.set(this.documents[i].originalIndex, i);
+    }
+    return true;
+  }
+  /**
+   * Check if a document exists in the index
+   * @param {number} originalIndex - Original index to check
+   * @returns {boolean} True if document exists
+   */
+  hasDocument(originalIndex) {
+    return this.indexMap.has(originalIndex);
+  }
+  /**
+   * Calculate IDF (Inverse Document Frequency) for a term
+   * @param {string} term - The term
+   * @returns {number} IDF score
+   */
+  idf(term) {
+    const df = this.docFrequency.get(term) || 0;
+    return Math.log((this.totalDocs - df + 0.5) / (df + 0.5) + 1);
+  }
+  /**
+   * Score a document against a query
+   * @param {object} doc - Document object from index
+   * @param {string[]} queryTokens - Tokenized query
+   * @returns {number} BM25 score
+   */
+  scoreDocument(doc, queryTokens) {
+    let score = 0;
+    const tf = doc.tf;
+    for (const term of queryTokens) {
+      if (!doc.tokenSet.has(term)) continue;
+      const termFreq = tf.get(term) || 0;
+      const docLength = doc.length;
+      const idf = this.idf(term);
+      const numerator = termFreq * (this.k1 + 1);
+      const denominator = termFreq + this.k1 * (1 - this.b + this.b * (docLength / this.avgDocLength));
+      score += idf * (numerator / denominator);
+    }
+    return score;
+  }
+  /**
+   * Search for documents matching query
+   * @param {string} query - Search query
+   * @param {number} topK - Number of results to return
+   * @returns {Array<{index: number, score: number}>} Ranked results
+   */
+  search(query, topK = 100) {
+    const queryTokens = tokenize(query);
+    if (queryTokens.length === 0) {
+      return [];
+    }
+    const scores = [];
+    for (let i = 0; i < this.documents.length; i++) {
+      const score = this.scoreDocument(this.documents[i], queryTokens);
+      if (score > 0) {
+        scores.push({ index: i, score });
+      }
+    }
+    scores.sort((a, b) => b.score - a.score);
+    return scores.slice(0, topK);
+  }
+};
+function weightedScoreFusion(semanticResults, bm25Results, alpha = 0.6) {
+  const scores = /* @__PURE__ */ new Map();
+  for (const { index, score } of semanticResults) {
+    scores.set(index, { semantic: score, bm25: 0 });
+  }
+  const maxBM25 = Math.max(...bm25Results.map((r) => r.score), 1e-3);
+  for (const { index, score } of bm25Results) {
+    if (!scores.has(index)) {
+      scores.set(index, { semantic: 0, bm25: 0 });
+    }
+    scores.get(index).bm25 = score / maxBM25;
+  }
+  return Array.from(scores.entries()).map(([index, { semantic, bm25 }]) => ({
+    index,
+    score: alpha * semantic + (1 - alpha) * bm25,
+    semantic,
+    bm25
+  })).sort((a, b) => b.score - a.score);
+}
+
+// src/search/cross-encoder.js
+import { pipeline } from "@huggingface/transformers";
+var log5 = createLogger("CrossEncoder");
+var crossEncoder = null;
+var loadPromise = null;
+var modelLoaded = false;
+var DEFAULT_MODEL = "Xenova/ms-marco-MiniLM-L-6-v2";
+var MAX_CONTENT_LENGTH = 512;
+async function ensureCrossEncoder(modelId = DEFAULT_MODEL) {
+  if (crossEncoder && modelLoaded) return crossEncoder;
+  if (loadPromise) return loadPromise;
+  loadPromise = (async () => {
+    const startTime = Date.now();
+    log5.info(`Loading ${modelId}...`);
+    try {
+      crossEncoder = await pipeline("text-classification", modelId, {
+        dtype: "fp32",
+        // 23MB model, FP32 is fine for quality
+        device: "cpu"
+        // Cross-encoder is CPU-only for now (fast enough)
+      });
+      modelLoaded = true;
+      const loadTime = ((Date.now() - startTime) / 1e3).toFixed(1);
+      log5.info(`Loaded in ${loadTime}s`);
+      return crossEncoder;
+    } catch (err) {
+      log5.warn(`Failed to load: ${err.message}`);
+      loadPromise = null;
+      throw err;
+    }
+  })();
+  return loadPromise;
+}
+function isCrossEncoderReady() {
+  return modelLoaded && crossEncoder !== null;
+}
+async function rerankResults(query, candidates, topK = 10) {
+  if (candidates.length <= topK) {
+    return candidates.map((c) => ({
+      ...c,
+      crossEncoderScore: c.score,
+      // Use original score
+      _explanation: {
+        ...c._explanation,
+        crossEncoderUsed: false,
+        reason: "Not enough candidates to rerank"
+      }
+    }));
+  }
+  const encoder = await ensureCrossEncoder();
+  const startTime = Date.now();
+  try {
+    const pairs = candidates.map((c) => ({
+      text: query,
+      text_pair: (c.content || "").slice(0, MAX_CONTENT_LENGTH)
+    }));
+    const scores = await encoder(pairs, {
+      batch_size: 64,
+      // Increased from 32 for ~20-30% faster reranking
+      top_k: null
+      // Return all scores
+    });
+    const rerankTime = Date.now() - startTime;
+    log5.debug(`Reranked ${candidates.length} results in ${rerankTime}ms`);
+    const reranked = candidates.map((c, i) => {
+      let rawScore = scores[i]?.score ?? 0;
+      let ceScore;
+      if (rawScore < 0 || rawScore > 1) {
+        ceScore = 1 / (1 + Math.exp(-rawScore));
+      } else {
+        ceScore = rawScore;
+      }
+      ceScore = Math.max(0, Math.min(1, ceScore));
+      return {
+        ...c,
+        crossEncoderScore: ceScore,
+        // Blend original score with cross-encoder score
+        // Cross-encoder gets 60% weight for precision
+        score: c.score * 0.4 + ceScore * 0.6,
+        _explanation: {
+          ...c._explanation,
+          crossEncoderScore: (ceScore * 100).toFixed(1),
+          rawCEScore: rawScore.toFixed(3),
+          originalScore: (c.score * 100).toFixed(1),
+          crossEncoderUsed: true,
+          rerankTimeMs: rerankTime
+        }
+      };
+    });
+    reranked.sort((a, b) => b.score - a.score);
+    return reranked.slice(0, topK);
+  } catch (err) {
+    log5.warn(`Reranking failed: ${err.message}`);
+    return candidates.slice(0, topK).map((c) => ({
+      ...c,
+      crossEncoderScore: null,
+      _explanation: {
+        ...c._explanation,
+        crossEncoderUsed: false,
+        crossEncoderError: err.message
+      }
+    }));
+  }
+}
+
+// src/search/hybrid-search.js
+function isPathWithinDirectory(filePath, searchDirectory) {
+  const normalizedFile = path12.normalize(filePath);
+  const normalizedBase = path12.normalize(searchDirectory);
+  const relativePath = path12.relative(normalizedBase, normalizedFile);
+  const isAbsolute = path12.isAbsolute(relativePath);
+  const traversesUp = relativePath.startsWith("..") || relativePath.startsWith(".." + path12.sep);
+  return !isAbsolute && !traversesUp;
+}
+var HybridSearch = class {
+  constructor(processor2, cache2, config3) {
+    this.processor = null;
+    this.cache = null;
+    this.config = null;
+    this.bm25 = null;
+    this.lastVectorStoreSize = 0;
+    this.queryCache = null;
+    this.useQueryCache = true;
+    this.processor = processor2;
+    this.cache = cache2;
+    this.config = config3;
+    this.bm25 = null;
+    this.lastVectorStoreSize = 0;
+    this.queryCache = new LRUCache({
+      max: config3.queryCacheSize || 1e3,
+      // Max entries
+      maxSize: 5 * 1024 * 1024,
+      // 5MB max size (each embedding ~1.5KB)
+      sizeCalculation: (value) => {
+        return value.embedding?.length * 4 || value.vector?.length * 4 || 100;
+      },
+      ttl: 1e3 * 60 * 60,
+      // 1 hour TTL
+      allowStale: true,
+      // Serve stale while revalidating
+      updateAgeOnGet: true
+      // Reset TTL on access
+    });
+    this.useQueryCache = config3.useQueryCache !== false;
+  }
+  /**
+   * Build/rebuild BM25 index if needed
+   */
+  ensureBM25Index() {
+    const vectorStore = this.cache.getVectorStore();
+    if (!this.bm25 || vectorStore.length !== this.lastVectorStoreSize) {
+      this.bm25 = new BM25();
+      const documents = vectorStore.map((chunk) => chunk.content);
+      this.bm25.index(documents);
+      this.lastVectorStoreSize = vectorStore.length;
+    }
+  }
+  async search(query, maxResults, options = {}) {
+    const startTime = Date.now();
+    const MAX_QUERY_LENGTH = 1e4;
+    if (!query || typeof query !== "string" || !query.trim()) {
+      return {
+        results: [],
+        message: "Please provide a search query.",
+        diagnostics: null
+      };
+    }
+    if (query.length > MAX_QUERY_LENGTH) {
+      return {
+        results: [],
+        message: `Query too long. Maximum length is ${MAX_QUERY_LENGTH} characters.`,
+        diagnostics: null
+      };
+    }
+    const max = Math.min(Math.max(1, maxResults || this.config.maxResults || 10), 100);
+    const vectorStore = this.cache.getVectorStore();
+    if (vectorStore.length === 0) {
+      return {
+        results: [],
+        message: "No code has been indexed yet. Please wait for initial indexing to complete.",
+        diagnostics: null
+      };
+    }
+    const chunkToIndex = /* @__PURE__ */ new Map();
+    for (let i = 0; i < vectorStore.length; i++) {
+      chunkToIndex.set(vectorStore[i], i);
+    }
+    const searchDirectory = this.config.searchDirectory;
+    let searchableStore = vectorStore.filter(
+      (chunk) => isPathWithinDirectory(chunk.file, searchDirectory)
+    );
+    let filteredCount = vectorStore.length - searchableStore.length;
+    if (options.fileTypes && options.fileTypes.length > 0) {
+      const validFileTypes = options.fileTypes.filter((ext) => typeof ext === "string" && ext.length > 0);
+      const allowedExts = new Set(validFileTypes.map((ext) => ext.startsWith(".") ? ext : `.${ext}`));
+      const beforeFilter = searchableStore.length;
+      searchableStore = searchableStore.filter((chunk) => {
+        const ext = path12.extname(chunk.file);
+        return allowedExts.has(ext);
+      });
+      filteredCount += beforeFilter - searchableStore.length;
+    }
+    if (searchableStore.length === 0) {
+      return {
+        results: [],
+        message: `No code found matching file types: ${options.fileTypes?.join(", ")}`,
+        diagnostics: null
+      };
+    }
+    this.ensureBM25Index();
+    const intentResult = detectQueryIntent(query);
+    const { adjustments } = intentResult;
+    const processedQuery = preprocessQuery(query, this.config);
+    let queryVector = null;
+    let queryNorm = null;
+    if (this.useQueryCache) {
+      const cached = this.queryCache.get(processedQuery);
+      if (cached !== void 0) {
+        queryVector = cached.vector;
+        queryNorm = cached.norm;
+        searchLog.debug(`Query cache hit: "${query.substring(0, 30)}${query.length > 30 ? "..." : ""}"`);
+      }
+    }
+    if (!queryVector) {
+      const result = await this.processor.embedSingle(processedQuery);
+      queryVector = result.vector;
+      queryNorm = result.norm;
+      if (this.useQueryCache) {
+        this.queryCache.set(processedQuery, { vector: queryVector, norm: queryNorm });
+      }
+    }
+    const queryTerms = splitCodeIdentifiers(query).split(/\s+/).filter((t) => t.length > 2);
+    const lowerQuery = query.toLowerCase();
+    const indexMap = searchableStore.map((chunk, filteredIdx) => {
+      const originalIdx = chunkToIndex.get(chunk);
+      return { filteredIdx, originalIdx, chunk };
+    });
+    const origToMapping = /* @__PURE__ */ new Map();
+    for (const m of indexMap) {
+      origToMapping.set(m.originalIdx, m);
+    }
+    const semanticResults = indexMap.map(({ filteredIdx, originalIdx, chunk }) => {
+      const score = chunk.norm ? cosineSimilarityWithNorm(queryVector, chunk.vector, queryNorm, chunk.norm) : cosineSimilarity(queryVector, chunk.vector);
+      return { index: originalIdx, filteredIdx, score, semanticScore: score };
+    }).sort((a, b) => b.score - a.score).slice(0, 100);
+    const bm25Results = this.bm25.search(query, 100);
+    const bm25Filtered = bm25Results.filter((r) => origToMapping.has(r.index)).map((r) => {
+      const mapping = origToMapping.get(r.index);
+      return { ...r, filteredIdx: mapping.filteredIdx, bm25Score: r.score };
+    });
+    const semanticWeight = adjustments.semanticWeight;
+    const fusedResults = weightedScoreFusion(semanticResults, bm25Filtered, semanticWeight);
+    const semResultMap = new Map(semanticResults.map((r) => [r.index, r]));
+    const bm25ResultMap = new Map(bm25Filtered.map((r) => [r.index, r]));
+    const semRankMap = new Map(semanticResults.map((r, i) => [r.index, i + 1]));
+    const bm25RankMap = new Map(bm25Filtered.map((r, i) => [r.index, i + 1]));
+    const maxBM25 = bm25Results.length > 0 ? Math.max(...bm25Results.map((r) => r.score)) : 1e-3;
+    const scoredChunks = fusedResults.slice(0, maxResults * 2).map(({ index, score: rrfScore }) => {
+      const chunk = vectorStore[index];
+      let score = rrfScore;
+      const semResult = semResultMap.get(index);
+      const bm25Result = bm25ResultMap.get(index);
+      const semanticScore = semResult?.semanticScore || 0;
+      const bm25ScoreNorm = bm25Result ? bm25Result.bm25Score / maxBM25 : 0;
+      const lowerContent = chunk.content.toLowerCase();
+      const matchReasons = [];
+      let hasExactMatch = false;
+      if (lowerContent.includes(lowerQuery)) {
+        score += adjustments.exactMatchBoost * 0.05;
+        hasExactMatch = true;
+        matchReasons.push(`exact phrase "${query}"`);
+      }
+      let hasSymbolMatch = false;
+      const chunkSymbols = chunk.symbols || [];
+      for (const symbol of chunkSymbols) {
+        for (const term of queryTerms) {
+          if (symbol.includes(term) || term.includes(symbol)) {
+            score += 0.02;
+            hasSymbolMatch = true;
+            if (!matchReasons.some((r) => r.includes("symbol"))) {
+              matchReasons.push(`symbol match`);
+            }
+            break;
+          }
+        }
+        if (hasSymbolMatch) break;
+      }
+      const semRank = semRankMap.get(index) || 0;
+      const bm25Rank = bm25RankMap.get(index) || 0;
+      return {
+        ...chunk,
+        score,
+        rrfScore,
+        // Explanation data
+        _explanation: {
+          semanticScore: (semanticScore * 100).toFixed(1),
+          semanticRank: semRank || "N/A",
+          bm25Rank: bm25Rank || "N/A",
+          bm25Score: (bm25ScoreNorm * 100).toFixed(1),
+          hasExactMatch,
+          hasSymbolMatch,
+          matchReasons,
+          intent: intentResult.intent
+        }
+      };
+    });
+    scoredChunks.sort((a, b) => b.score - a.score);
+    const deduped = [];
+    const seenRanges = /* @__PURE__ */ new Map();
+    for (const chunk of scoredChunks) {
+      const fileRanges = seenRanges.get(chunk.file) || [];
+      const overlaps = fileRanges.some(([start, end]) => {
+        return !(chunk.endLine < start || chunk.startLine > end);
+      });
+      if (!overlaps) {
+        deduped.push(chunk);
+        fileRanges.push([chunk.startLine, chunk.endLine]);
+        seenRanges.set(chunk.file, fileRanges);
+        if (deduped.length >= maxResults) break;
+      }
+    }
+    const results = deduped;
+    let finalResults = results;
+    let usedCrossEncoder = false;
+    let rerankTimeMs = 0;
+    if (this.config.useCrossEncoder && results.length > 1) {
+      try {
+        const rerankStart = Date.now();
+        finalResults = await rerankResults(query, results, max);
+        rerankTimeMs = Date.now() - rerankStart;
+        usedCrossEncoder = true;
+        searchLog.debug(`Cross-encoder reranked ${results.length} results in ${rerankTimeMs}ms`);
+      } catch (err) {
+        searchLog.warn(`Cross-encoder failed, using original ranking: ${err.message}`);
+        finalResults = results;
+      }
+    }
+    const searchTime = Date.now() - startTime;
+    return {
+      results: finalResults,
+      message: null,
+      diagnostics: {
+        query,
+        processedQuery,
+        intent: intentResult.intent,
+        intentConfidence: intentResult.confidence,
+        chunksSearched: searchableStore.length,
+        chunksFiltered: filteredCount,
+        searchTimeMs: searchTime,
+        queryCacheSize: this.queryCache.size,
+        usedCrossEncoder,
+        rerankTimeMs,
+        crossEncoderReady: isCrossEncoderReady()
+      }
+    };
+  }
+  /**
+   * Clear the query embedding cache
+   * Call this when the index changes significantly
+   */
+  clearQueryCache() {
+    this.queryCache.clear();
+    searchLog.debug("Query cache cleared");
+  }
+  formatResults(results, diagnostics = null) {
+    if (results.length === 0) {
+      return "No matching code found for your query.";
+    }
+    let output = "";
+    if (diagnostics) {
+      output += `> **Search:** ${diagnostics.chunksSearched} chunks in ${diagnostics.searchTimeMs}ms`;
+      if (diagnostics.intent !== "mixed") {
+        output += ` | Intent: ${diagnostics.intent}`;
+      }
+      output += "\n\n";
+    }
+    output += results.map((r, idx) => {
+      const relPath = path12.relative(this.config.searchDirectory, r.file);
+      const exp = r._explanation;
+      let matchInfo = "";
+      if (exp) {
+        const parts = [];
+        parts.push(`${exp.semanticScore}% semantic`);
+        if (exp.bm25Rank !== "N/A") {
+          parts.push(`BM25 #${exp.bm25Rank}`);
+        }
+        if (exp.hasExactMatch) {
+          parts.push("exact match");
+        }
+        if (exp.hasSymbolMatch) {
+          parts.push("symbol match");
+        }
+        matchInfo = `
+> ${parts.join(" | ")}`;
+      }
+      return `## Result ${idx + 1} (Relevance: ${(r.score * 100).toFixed(1)}%)${matchInfo}
+**File:** \`${relPath}\`
+**Lines:** ${r.startLine}-${r.endLine}
+
+\`\`\`` + path12.extname(r.file).slice(1) + "\n" + r.content + "\n```\n";
+    }).join("\n");
+    return output;
+  }
+};
+
+// src/tools/clear-cache.js
+import fs11 from "fs/promises";
+import path13 from "path";
+var CacheClearer = class {
+  constructor(processor2, cache2, config3, indexer2) {
+    this.cache = cache2;
+    this.config = config3;
+    this.indexer = indexer2;
+    this.isClearing = false;
+  }
+  async execute() {
+    if (this.indexer && this.indexer.isIndexing) {
+      throw new Error("Cannot clear cache while indexing is in progress. Please wait for indexing to complete.");
+    }
+    if (this.cache.isSaving) {
+      throw new Error("Cannot clear cache while cache is being saved. Please try again in a moment.");
+    }
+    if (this.isClearing) {
+      throw new Error("Cache clear operation already in progress. Please wait for it to complete.");
+    }
+    this.isClearing = true;
+    try {
+      const deletedOptimizedModels = await this.cleanupOptimizedModels();
+      await this.cache.clear();
+      const message = deletedOptimizedModels > 0 ? `Cache cleared successfully (including ${deletedOptimizedModels} optimized model file(s)). Next indexing will be a full rebuild.` : `Cache cleared successfully. Next indexing will be a full rebuild.`;
+      return {
+        success: true,
+        message,
+        cacheDirectory: this.config.cacheDirectory,
+        deletedOptimizedModels
+      };
+    } finally {
+      this.isClearing = false;
+    }
+  }
+  /**
+   * Clean up optimized ONNX model files from the cache directory
+   * These files are created by ONNX Runtime when optimizedModelFilePath is set
+   * @returns {Promise<number>} Number of deleted optimized model files
+   */
+  async cleanupOptimizedModels() {
+    const cacheDir = this.config.cacheDirectory;
+    let deletedCount = 0;
+    try {
+      await fs11.access(cacheDir);
+      const files = await fs11.readdir(cacheDir);
+      for (const file of files) {
+        if (file.startsWith("model_optimized_") && file.endsWith(".onnx")) {
+          const filePath = path13.join(cacheDir, file);
+          try {
+            await fs11.unlink(filePath);
+            deletedCount++;
+            if (cacheLog) {
+              cacheLog.info(`Deleted optimized model: ${file}`);
+            }
+          } catch (unlinkError) {
+            if (cacheLog) {
+              cacheLog.warn(`Failed to delete optimized model ${file}: ${unlinkError.message}`);
+            }
+          }
+        }
+      }
+    } catch (error) {
+      if (error.code !== "ENOENT") {
+        if (cacheLog) {
+          cacheLog.warn(`Error accessing cache directory for optimized model cleanup: ${error.message}`);
+        }
+      }
+    }
+    return deletedCount;
+  }
+};
+
+// src/tools/search-stats.js
+import path14 from "path";
+var SearchStats = class {
+  constructor(cache2, config3) {
+    this.cache = cache2;
+    this.config = config3;
+  }
+  getStats() {
+    const vectorStore = this.cache.getVectorStore();
+    const fileHashes = this.cache.fileHashes;
+    const fileStats = /* @__PURE__ */ new Map();
+    const extensionStats = /* @__PURE__ */ new Map();
+    for (const chunk of vectorStore) {
+      const fileName = path14.basename(chunk.file);
+      fileStats.set(chunk.file, (fileStats.get(chunk.file) || 0) + 1);
+      const ext = path14.extname(chunk.file).slice(1) || "no-ext";
+      extensionStats.set(ext, (extensionStats.get(ext) || 0) + 1);
+    }
+    const topFiles = Array.from(fileStats.entries()).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([file, count]) => ({
+      file: path14.relative(this.config.searchDirectory, file),
+      chunks: count
+    }));
+    const extensions = Array.from(extensionStats.entries()).sort((a, b) => b[1] - a[1]).map(([ext, count]) => ({ ext, chunks: count }));
+    const vectorDimensions = vectorStore[0]?.vector?.length || 768;
+    const vectorMemoryBytes = vectorStore.length * vectorDimensions * 4;
+    const vectorMemoryMB = (vectorMemoryBytes / 1024 / 1024).toFixed(2);
+    return {
+      totalChunks: vectorStore.length,
+      totalFiles: fileStats.size,
+      indexedFilesCount: fileHashes.size,
+      vectorDimensions,
+      estimatedMemoryMB: vectorMemoryMB,
+      topFiles,
+      extensions,
+      config: {
+        embeddingModel: this.config.embeddingModel,
+        device: this.config.device,
+        maxResults: this.config.maxResults,
+        semanticWeight: this.config.semanticWeight,
+        exactMatchBoost: this.config.exactMatchBoost
+      }
+    };
+  }
+  formatStats(stats) {
+    let output = `# Codebase Index Statistics
+
+`;
+    output += `## Overview
+`;
+    output += `| Metric | Value |
+`;
+    output += `|--------|-------|
+`;
+    output += `| Total Chunks | ${stats.totalChunks.toLocaleString()} |
+`;
+    output += `| Total Files | ${stats.totalFiles.toLocaleString()} |
+`;
+    output += `| Vector Dimensions | ${stats.vectorDimensions} |
+`;
+    output += `| Estimated Memory | ${stats.estimatedMemoryMB} MB |
+
+`;
+    output += `## File Types
+`;
+    output += `| Extension | Chunks |
+`;
+    output += `|-----------|--------|
+`;
+    for (const { ext, chunks } of stats.extensions.slice(0, 10)) {
+      output += `| .${ext} | ${chunks.toLocaleString()} |
+`;
+    }
+    output += `
+`;
+    output += `## Largest Files (by chunks)
+`;
+    output += `| File | Chunks |
+`;
+    output += `|------|--------|
+`;
+    for (const { file, chunks } of stats.topFiles) {
+      output += `| \`${file}\` | ${chunks} |
+`;
+    }
+    output += `
+`;
+    output += `## Configuration
+`;
+    output += `| Setting | Value |
+`;
+    output += `|---------|-------|
+`;
+    output += `| Model | ${stats.config.embeddingModel} |
+`;
+    output += `| Device | ${stats.config.device} |
+`;
+    output += `| Max Results | ${stats.config.maxResults} |
+`;
+    output += `| Semantic Weight | ${stats.config.semanticWeight} |
+`;
+    output += `| Exact Match Boost | ${stats.config.exactMatchBoost}x |
+`;
+    return output;
+  }
+};
+
+// src/search/symbol-search.js
+import path15 from "path";
+var SymbolSearch = class {
+  constructor(cache2, config3) {
+    this.cache = cache2;
+    this.config = config3;
+    this.symbolIndex = null;
+    this.lastBuildSize = 0;
+  }
+  /**
+   * Build symbol index from vector store
+   */
+  buildSymbolIndex() {
+    const vectorStore = this.cache.getVectorStore();
+    if (this.symbolIndex && vectorStore.length === this.lastBuildSize) {
+      return;
+    }
+    this.symbolIndex = /* @__PURE__ */ new Map();
+    for (let i = 0; i < vectorStore.length; i++) {
+      const chunk = vectorStore[i];
+      const ext = path15.extname(chunk.file).slice(1);
+      const patterns = this.getPatternsForExt(ext);
+      for (const pattern of patterns) {
+        pattern.lastIndex = 0;
+        let match;
+        while ((match = pattern.exec(chunk.content)) !== null) {
+          const symbolName = match[1];
+          if (!symbolName || symbolName.length < 2) continue;
+          const key = symbolName.toLowerCase();
+          if (!this.symbolIndex.has(key)) {
+            this.symbolIndex.set(key, []);
+          }
+          const locations = this.symbolIndex.get(key);
+          const isDuplicate = locations.some(
+            (loc) => loc.file === chunk.file && loc.startLine === chunk.startLine
+          );
+          if (!isDuplicate) {
+            locations.push({
+              name: symbolName,
+              file: chunk.file,
+              startLine: chunk.startLine,
+              endLine: chunk.endLine,
+              content: chunk.content,
+              chunkIndex: i
+            });
+          }
+        }
+      }
+    }
+    this.lastBuildSize = vectorStore.length;
+  }
+  getPatternsForExt(ext) {
+    return getPatternsForExtension(ext);
+  }
+  /**
+   * Search for symbols by name pattern
+   * @param {string} query - Symbol name or pattern to search for
+   * @param {number} [maxResults=10] - Maximum results to return
+   * @returns {Array<{name: string, file: string, startLine: number, endLine: number, content: string, matchType: string, score: number}>}
+   */
+  search(query, maxResults = 10) {
+    this.buildSymbolIndex();
+    const queryLower = query.toLowerCase();
+    const queryTerms = splitCodeIdentifiers(query).split(/\s+/).filter((t) => t.length > 1);
+    const results = [];
+    for (const [symbolKey, locations] of this.symbolIndex) {
+      if (symbolKey === queryLower) {
+        for (const loc of locations) {
+          results.push({ ...loc, matchType: "exact", score: 1 });
+        }
+        continue;
+      }
+      if (symbolKey.startsWith(queryLower)) {
+        for (const loc of locations) {
+          results.push({ ...loc, matchType: "prefix", score: 0.8 });
+        }
+        continue;
+      }
+      if (symbolKey.includes(queryLower)) {
+        for (const loc of locations) {
+          results.push({ ...loc, matchType: "contains", score: 0.6 });
+        }
+        continue;
+      }
+      const symbolTerms = splitCodeIdentifiers(symbolKey).split(/\s+/);
+      const matchedTerms = queryTerms.filter(
+        (qt) => symbolTerms.some((st) => st.includes(qt) || qt.includes(st))
+      );
+      if (matchedTerms.length > 0) {
+        const score = 0.4 * (matchedTerms.length / queryTerms.length);
+        for (const loc of locations) {
+          results.push({ ...loc, matchType: "partial", score });
+        }
+      }
+    }
+    results.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.name.length - b.name.length;
+    });
+    return results.slice(0, maxResults);
+  }
+  formatResults(results) {
+    if (results.length === 0) {
+      return "No symbols found matching your query.";
+    }
+    return results.map((r, idx) => {
+      const relPath = path15.relative(this.config.searchDirectory, r.file);
+      const matchBadge = r.matchType === "exact" ? "\u2713 exact" : r.matchType === "prefix" ? "~ prefix" : r.matchType === "contains" ? "\u2283 contains" : "\u2202 partial";
+      return `## ${r.name} (${matchBadge})
+**File:** \`${relPath}\`
+**Lines:** ${r.startLine}-${r.endLine}
+
+\`\`\`` + path15.extname(r.file).slice(1) + "\n" + r.content + "\n```\n";
+    }).join("\n");
+  }
+};
+
+// src/index.js
+process.env.ORT_LOGGING_LEVEL = "ERROR";
+var require3 = createRequire2(import.meta.url);
+var packageJson = require3("../package.json");
+var isShuttingDown = false;
+var indexingComplete = false;
+var indexingError = null;
+function getIndexingState() {
+  return { complete: indexingComplete, error: indexingError };
+}
+async function gracefulShutdown(signal) {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  serverLog.info(`Received ${signal}, shutting down gracefully...`);
+  try {
+    if (indexer?.watcher) {
+      await indexer.watcher.unsubscribe();
+      indexer.watcher = null;
+      serverLog.info("File watcher stopped");
+    }
+    if (indexer) {
+      indexer.terminateWorkers();
+    }
+    if (cache) {
+      await cache.flushPendingSave?.();
+    }
+    serverLog.info("Cleanup complete");
+  } catch (err) {
+    serverLog.error(`Error during shutdown: ${err.message}`);
+  }
+  process.exit(0);
+}
+process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
+process.on("SIGINT", () => gracefulShutdown("SIGINT"));
+var args = process.argv.slice(2);
+var workspaceIndex = args.findIndex((arg) => arg.startsWith("--workspace"));
+var workspaceDir = null;
+if (workspaceIndex !== -1) {
+  const arg = args[workspaceIndex];
+  let rawWorkspace = null;
+  if (arg.includes("=")) {
+    rawWorkspace = arg.split("=")[1];
+  } else if (workspaceIndex + 1 < args.length) {
+    rawWorkspace = args[workspaceIndex + 1];
+  }
+  if (rawWorkspace && rawWorkspace.includes("${")) {
+    serverLog.warn(`IDE variable not expanded: ${rawWorkspace}, using cwd`);
+    workspaceDir = process.cwd();
+  } else if (rawWorkspace) {
+    workspaceDir = rawWorkspace;
+  }
+  if (workspaceDir) {
+    serverLog.info(`Workspace: ${workspaceDir}`);
+  }
+}
+function printStartupSummary(config3, cacheSize, processorDesc) {
+  const version = packageJson.version;
+  const modelShort = config3.embeddingModel.split("/").pop().slice(-28);
+  const device = processorDesc.split("(")[0].trim();
+  const lines = [
+    "",
+    "+" + "\u2500".repeat(44) + "+",
+    "\u2502  Semantic Search MCP Server v" + version.padEnd(12) + "\u2502",
+    "+" + "\u2500".repeat(44) + "+",
+    "\u2502  Device:  " + device.padEnd(33) + "\u2502",
+    "\u2502  Model:   " + modelShort.padEnd(33) + "\u2502",
+    "\u2502  Cached:  " + (cacheSize + " chunks").padEnd(33) + "\u2502",
+    "+" + "\u2500".repeat(44) + "+",
+    ""
+  ];
+  process.stderr.write(lines.join("\n") + "\n");
+}
+var processor = null;
+var cache = null;
+var indexer = null;
+var hybridSearch = null;
+var cacheClearer = null;
+var searchStats = null;
+var symbolSearch = null;
+var config2 = null;
+var server = new McpServer({
+  name: "smart-semantic-search-mcp",
+  version: packageJson.version
+});
+async function initialize() {
+  const initStart = Date.now();
+  config2 = await loadConfig(workspaceDir);
+  initLogging(config2);
+  try {
+    await fs12.access(config2.searchDirectory);
+  } catch {
+    serverLog.error(`Search directory does not exist: ${config2.searchDirectory}`);
+    process.exit(1);
+  }
+  const modelStart = Date.now();
+  serverLog.info("Loading embedding model...");
+  processor = await createProcessor(config2);
+  serverLog.withTime(`Model ready: ${processor.getDescription()}`, Date.now() - modelStart);
+  cache = new EmbeddingsCache(config2);
+  await cache.load();
+  printStartupSummary(config2, cache.size, processor.getDescription());
+  indexer = new CodebaseIndexer(processor, cache, config2, null);
+  hybridSearch = new HybridSearch(processor, cache, config2);
+  cacheClearer = new CacheClearer(processor, cache, config2, indexer);
+  searchStats = new SearchStats(cache, config2);
+  symbolSearch = new SymbolSearch(cache, config2);
+  registerTools();
+  serverLog.withTime("Initialization complete", Date.now() - initStart);
+  indexer.indexAll().then(() => {
+    indexingComplete = true;
+    if (config2.watchFiles) {
+      indexer.setupFileWatcher();
+    }
+  }).catch((err) => {
+    indexingComplete = true;
+    indexingError = err;
+    serverLog.error(`Background indexing failed: ${err.message}`);
+  });
+}
+function registerTools() {
+  server.registerTool(
+    "smart_search",
+    {
+      title: "Semantic Search",
+      description: `AI-powered hybrid code search combining semantic understanding with keyword matching.
 Uses embeddings for conceptual search + BM25 for exact matches.
 Best for: finding code by description, locating implementations, understanding codebase.
-Returns: ranked code snippets with file locations and relevance scores.`,inputSchema:{type:"object",properties:{query:{type:"string",description:"Natural language or code-like search query"},maxResults:{type:"number",description:"Maximum results to return",default:M?.maxResults||10}},required:["query"]}},async({query:a,maxResults:e})=>{let t=e||M?.maxResults||10,{results:s,message:n}=await Ze.search(a,t);return{content:[{type:"text",text:n||Ze.formatResults(s)}]}}),q.registerTool("symbol_search",{title:"Symbol Search",description:`Search for code symbols (functions, classes, variables) by name pattern.
+Returns: ranked code snippets with file locations and relevance scores.`,
+      inputSchema: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Natural language or code-like search query" },
+          maxResults: { type: "number", description: "Maximum results to return", default: config2?.maxResults || 10 }
+        },
+        required: ["query"]
+      }
+    },
+    async ({ query, maxResults }) => {
+      const max = maxResults || config2?.maxResults || 10;
+      const { results, message } = await hybridSearch.search(query, max);
+      const formatted = message || hybridSearch.formatResults(results);
+      return { content: [{ type: "text", text: formatted }] };
+    }
+  );
+  server.registerTool(
+    "symbol_search",
+    {
+      title: "Symbol Search",
+      description: `Search for code symbols (functions, classes, variables) by name pattern.
 Uses regex matching against symbol definitions.
-Best for: finding specific named symbols, navigating to definitions.`,inputSchema:{type:"object",properties:{query:{type:"string",description:"Symbol name or pattern to search for"},maxResults:{type:"number",description:"Maximum results to return",default:10},symbolTypes:{type:"array",items:{type:"string"},description:"Types of symbols: function, class, variable, method, interface, type, constant"}},required:["query"]}},async({query:a,maxResults:e,symbolTypes:t})=>{let s=await Qe.search(a,e||10,t);return{content:[{type:"text",text:Qe.formatResults(s)}]}}),q.registerTool("reindex_codebase",{title:"Reindex Codebase",description:`Manually trigger a full reindex of the codebase.
+Best for: finding specific named symbols, navigating to definitions.`,
+      inputSchema: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Symbol name or pattern to search for" },
+          maxResults: { type: "number", description: "Maximum results to return", default: 10 },
+          symbolTypes: {
+            type: "array",
+            items: { type: "string" },
+            description: "Types of symbols: function, class, variable, method, interface, type, constant"
+          }
+        },
+        required: ["query"]
+      }
+    },
+    async ({ query, maxResults, symbolTypes }) => {
+      const results = await symbolSearch.search(query, maxResults || 10, symbolTypes);
+      const formatted = symbolSearch.formatResults(results);
+      return { content: [{ type: "text", text: formatted }] };
+    }
+  );
+  server.registerTool(
+    "reindex_codebase",
+    {
+      title: "Reindex Codebase",
+      description: `Manually trigger a full reindex of the codebase.
 Scans all files and updates the embeddings cache.
-Useful after large code changes or if the index seems out of date.`,inputSchema:{type:"object",properties:{force:{type:"boolean",description:"Force reindex even if files haven't changed",default:!1}}}},async({force:a})=>{let e=await I.indexAll(a||!1);return e?.skipped?{content:[{type:"text",text:`\u23F3 Indexing skipped: ${e.reason}
-Please wait for the current indexing to complete.`}]}:{content:[{type:"text",text:`\u2705 Codebase reindexed successfully!
+Useful after large code changes or if the index seems out of date.`,
+      inputSchema: {
+        type: "object",
+        properties: {
+          force: { type: "boolean", description: "Force reindex even if files haven't changed", default: false }
+        }
+      }
+    },
+    async ({ force }) => {
+      const result = await indexer.indexAll(force || false);
+      if (result?.skipped) {
+        return {
+          content: [{
+            type: "text",
+            text: `\u23F3 Indexing skipped: ${result.reason}
+Please wait for the current indexing to complete.`
+          }]
+        };
+      }
+      return {
+        content: [{
+          type: "text",
+          text: `\u2705 Codebase reindexed successfully!
 
 \u{1F4CA} **Results:**
-- Files processed: ${e.filesProcessed}
-- Chunks created: ${e.chunksCreated}
-- Total files in index: ${e.totalFiles}
-- Total code chunks: ${e.totalChunks}
-- Duration: ${e.duration}s
+- Files processed: ${result.filesProcessed}
+- Chunks created: ${result.chunksCreated}
+- Total files in index: ${result.totalFiles}
+- Total code chunks: ${result.totalChunks}
+- Duration: ${result.duration}s
 
-${e.message}`}]}}),q.registerTool("clear_index_cache",{title:"Clear Cache",description:`Clear the embeddings cache to free disk space or reset the index.
-Warning: This will delete all cached embeddings and require a full reindex.`,inputSchema:{type:"object",properties:{}},annotations:{destructiveHint:!0}},async()=>{try{let a=await Dt.execute();return{content:[{type:"text",text:`\u2705 ${a.message}
+${result.message}`
+        }]
+      };
+    }
+  );
+  server.registerTool(
+    "clear_index_cache",
+    {
+      title: "Clear Cache",
+      description: `Clear the embeddings cache to free disk space or reset the index.
+Warning: This will delete all cached embeddings and require a full reindex.`,
+      inputSchema: {
+        type: "object",
+        properties: {}
+      },
+      annotations: {
+        destructiveHint: true
+      }
+    },
+    async () => {
+      try {
+        const result = await cacheClearer.execute();
+        return {
+          content: [{
+            type: "text",
+            text: `\u2705 ${result.message}
 
-Cache directory: ${a.cacheDirectory}`}]}}catch(a){return{content:[{type:"text",text:`\u274C Failed to clear cache: ${a.message}`}]}}}),q.registerTool("search_stats",{title:"Search Statistics",description:`Get statistics about the current search index.
-Shows file counts, chunk counts, cache size, and configuration.`,inputSchema:{type:"object",properties:{}}},async()=>{let a=It.getStats();return{content:[{type:"text",text:`\u{1F4CA} **Search Index Statistics**
+Cache directory: ${result.cacheDirectory}`
+          }]
+        };
+      } catch (error) {
+        return {
+          content: [{
+            type: "text",
+            text: `\u274C Failed to clear cache: ${error.message}`
+          }]
+        };
+      }
+    }
+  );
+  server.registerTool(
+    "search_stats",
+    {
+      title: "Search Statistics",
+      description: `Get statistics about the current search index.
+Shows file counts, chunk counts, cache size, and configuration.`,
+      inputSchema: {
+        type: "object",
+        properties: {}
+      }
+    },
+    async () => {
+      const stats = searchStats.getStats();
+      return {
+        content: [{
+          type: "text",
+          text: `\u{1F4CA} **Search Index Statistics**
 
 **Index:**
-- Total files: ${a.totalFiles}
-- Total chunks: ${a.totalChunks}
-- Cache directory: ${a.cacheDirectory}
+- Total files: ${stats.totalFiles}
+- Total chunks: ${stats.totalChunks}
+- Cache directory: ${stats.cacheDirectory}
 
 **Configuration:**
-- Search directory: ${a.searchDirectory}
-- Embedding model: ${a.embeddingModel}
-- Device: ${a.device||"auto"}
-- Max results: ${a.maxResults}
-- Semantic weight: ${a.semanticWeight}`}]}})}async function Bs(){await Ws();let a=new Rs;await q.connect(a),T.info(`MCP server ready (${rt()} total)`)}Bs().catch(a=>T.error(a.message));export{xr as getIndexingState};
+- Search directory: ${stats.searchDirectory}
+- Embedding model: ${stats.embeddingModel}
+- Device: ${stats.device || "auto"}
+- Max results: ${stats.maxResults}
+- Semantic weight: ${stats.semanticWeight}`
+        }]
+      };
+    }
+  );
+}
+async function main() {
+  await initialize();
+  const transport = new StdioServerTransport();
+  await server.connect(transport);
+  serverLog.info(`MCP server ready (${getElapsed()} total)`);
+}
+main().catch((err) => serverLog.error(err.message));
+export {
+  getIndexingState
+};

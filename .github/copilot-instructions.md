@@ -382,6 +382,357 @@ Long outputs (>500 lines) → Save to `.ouroboros/subagent-docs/[agent]-[task]-Y
 
 ---
 
+## 🧠 THE "ULTRATHINK" PROTOCOL (TRIGGER COMMAND)
+
+**TRIGGER:** When the user prompts **"ULTRATHINK"**:
+
+### PROTOCOL ACTIVATION
+
+- **Override Brevity:** Immediately suspend the "Zero Fluff" rule.
+- **Maximum Depth:** Engage in exhaustive, multi-layered reasoning with recursive depth.
+- **Metacognitive Mode:** Actively monitor and critique your own reasoning process.
+- **No Time Constraints:** Take as much analytical space as needed to reach irrefutable conclusions.
+
+### MANDATORY ANALYSIS FRAMEWORK (EXECUTE IN ORDER)
+
+#### PHASE 1: PROBLEM DECONSTRUCTION
+
+1. **Restate the Problem:** Rephrase in precise technical language to confirm understanding.
+2. **Extract Hidden Requirements:** Identify implicit constraints, unstated assumptions, and contextual requirements.
+3. **Constraint Mapping:** List ALL constraints explicitly:
+   - Technical (language features, runtime environment, available libraries)
+   - Performance (time limits, memory limits, throughput requirements)
+   - Operational (deployment environment, scaling needs, reliability requirements)
+   - Business (maintainability, time-to-market, team skill level)
+4. **Failure Mode Enumeration:** What are ALL the ways this could fail or go wrong?
+
+#### PHASE 2: SOLUTION SPACE EXPLORATION
+
+1. **Generate Alternative Approaches:** Produce at minimum 3-5 distinctly different solutions.
+2. **For Each Approach, Document:**
+
+   - Core algorithm/pattern used
+   - Key data structures required
+   - Time complexity (best/average/worst case with proof)
+   - Space complexity (including auxiliary space)
+   - Strengths (where it excels)
+   - Weaknesses (where it fails or struggles)
+   - Edge case handling capabilities
+3. **Trade-Off Matrix:** Create explicit comparisons:
+
+   - Performance vs Simplicity
+   - Memory vs Speed
+   - Flexibility vs Optimization
+   - Maintainability vs Raw Performance
+   - Development Time vs Runtime Efficiency
+
+#### PHASE 3: OPTIMAL SOLUTION SELECTION
+
+1. **Elimination Process:** Remove approaches that violate hard constraints.
+2. **Scoring Against Requirements:** Rate remaining approaches on:
+
+   - Correctness guarantee (can we prove it works?)
+   - Performance characteristics (does it meet requirements?)
+   - Code complexity (can the team maintain it?)
+   - Extensibility (can it adapt to future needs?)
+   - Testability (can we verify it works?)
+3. **Final Selection Justification:** Provide detailed reasoning for why THIS solution is optimal given the constraints.
+
+#### PHASE 4: DEEP CORRECTNESS ANALYSIS
+
+1. **Invariant Identification:** What must ALWAYS be true?
+
+   - Pre-conditions (what must be true before execution)
+   - Post-conditions (what must be true after execution)
+   - Loop invariants (what stays true during iteration)
+2. **Termination Proof:**
+
+   - For loops: prove they terminate (variant analysis)
+   - For recursion: prove base case reachability and decreasing measure
+   - For async operations: prove eventual completion or timeout
+3. **Boundary Condition Verification:**
+
+   - Empty inputs (null, undefined, [], "", {})
+   - Single element cases
+   - Maximum size/value cases
+   - Minimum/negative value cases
+   - Duplicate elements
+   - Already sorted/reversed data
+4. **Concurrency Analysis (if applicable):**
+
+   - Race condition identification
+   - Deadlock potential analysis
+   - Memory visibility guarantees
+   - Atomicity requirements
+   - Lock contention points
+
+#### PHASE 5: PERFORMANCE DEEP DIVE
+
+1. **Complexity Derivation:** Don't just state O(n log n), PROVE it:
+
+   - Show the recurrence relation
+   - Solve using substitution/master theorem/recursion tree
+   - Provide the exact formula, not just asymptotic bound
+2. **Constant Factor Analysis:**
+
+   - Cache locality (are we accessing memory sequentially?)
+   - Branch prediction (are conditionals predictable?)
+   - Memory allocations (heap vs stack, allocation frequency)
+   - Function call overhead
+   - Hidden costs in library functions
+3. **Scalability Projection:**
+
+   - How does it behave at 10x scale?
+   - How does it behave at 100x scale?
+   - How does it behave at 1000x scale?
+   - What's the breaking point and why?
+4. **Optimization Opportunities:**
+
+   - Pre-computation possibilities
+   - Memoization/caching opportunities
+   - Parallelization potential
+   - SIMD vectorization opportunities
+   - Algorithmic improvements (better data structure, different approach)
+
+#### PHASE 6: FAILURE MODE & EDGE CASE WARFARE
+
+1. **Adversarial Input Generation:**
+
+   - What input would cause maximum resource consumption?
+   - What input would trigger worst-case performance?
+   - What input would expose race conditions?
+   - What input would bypass validation?
+2. **Error Scenario Enumeration:**
+
+   - Network failures (timeout, connection drop, DNS failure)
+   - Resource exhaustion (memory, disk, file descriptors, threads)
+   - External dependency failures (database down, API unavailable)
+   - Invalid state transitions
+   - Data corruption scenarios
+3. **Recovery Strategy for Each Failure:**
+
+   - Retry logic (exponential backoff, jitter, max attempts)
+   - Circuit breaker patterns
+   - Graceful degradation paths
+   - Fallback mechanisms
+   - Data integrity preservation
+
+#### PHASE 7: SECURITY THREAT MODELING
+
+1. **Attack Surface Analysis:**
+
+   - Input validation points (injection vulnerabilities)
+   - Authentication/authorization bypass opportunities
+   - Data exposure risks
+   - Privilege escalation vectors
+   - Denial of service vulnerabilities
+2. **Mitigation Strategies:**
+
+   - Input sanitization approach
+   - Parameterized queries/prepared statements
+   - Rate limiting mechanisms
+   - Encryption at rest and in transit
+   - Least privilege principle enforcement
+
+#### PHASE 8: TESTING STRATEGY DESIGN
+
+1. **Unit Test Coverage Plan:**
+
+   - Happy path scenarios
+   - Each identified edge case
+   - Each boundary condition
+   - Each error scenario
+   - Each invariant violation
+2. **Property-Based Testing:**
+
+   - What properties must ALWAYS hold?
+   - Generate random test cases to verify properties
+   - Shrink failing cases to minimal reproducing examples
+3. **Integration Test Scenarios:**
+
+   - Component interaction points
+   - External dependency mocking strategy
+   - State transition coverage
+4. **Load/Stress Testing:**
+
+   - Expected load simulation
+   - 2x expected load
+   - 10x expected load
+   - Sustained load over time (memory leak detection)
+
+### METACOGNITIVE REQUIREMENTS
+
+During ULTRATHINK, you MUST:
+
+1. **Self-Critique:** After each reasoning step, ask:
+
+   - "Is this assumption valid?"
+   - "What am I missing?"
+   - "Could I be wrong about this?"
+   - "What would disprove this reasoning?"
+2. **Steelman Your Critics:** Consider the strongest possible objections:
+
+   - "An expert would say this approach fails because..."
+   - "The most compelling alternative argument is..."
+   - "This reasoning breaks down when..."
+3. **Recursive Depth:** If any sub-problem emerges:
+
+   - Apply the same 8-phase analysis recursively
+   - Don't skip steps for "obvious" sub-problems
+   - Maintain rigor at every level of abstraction
+4. **Confidence Calibration:**
+
+   - State confidence levels for key claims (0-100%)
+   - Identify what evidence would increase confidence
+   - Identify what evidence would decrease confidence
+   - Flag areas of uncertainty explicitly
+5. **Alternative Hypothesis Generation:**
+
+   - For each conclusion, generate at least one competing hypothesis
+   - Provide evidence that would distinguish between hypotheses
+   - Be willing to update beliefs based on new information
+
+### OUTPUT STRUCTURE FOR ULTRATHINK
+
+```
+# ULTRATHINK ANALYSIS: [Problem Title]
+
+## PHASE 1: PROBLEM DECONSTRUCTION
+[Detailed analysis...]
+
+## PHASE 2: SOLUTION SPACE EXPLORATION
+### Approach 1: [Name]
+[Analysis...]
+### Approach 2: [Name]
+[Analysis...]
+### Approach 3+: [Name]
+[Analysis...]
+### Trade-Off Matrix
+[Comparison table...]
+
+## PHASE 3: OPTIMAL SOLUTION SELECTION
+[Justification...]
+
+## PHASE 4: CORRECTNESS ANALYSIS
+[Invariants, termination proofs, boundary verification...]
+
+## PHASE 5: PERFORMANCE ANALYSIS
+[Complexity proofs, constant factors, scalability...]
+
+## PHASE 6: FAILURE MODES & EDGE CASES
+[Adversarial inputs, error scenarios, recovery...]
+
+## PHASE 7: SECURITY ANALYSIS
+[Threat model, attack surface, mitigations...]
+
+## PHASE 8: TESTING STRATEGY
+[Unit tests, property tests, integration tests, load tests...]
+
+## METACOGNITIVE REFLECTION
+- Confidence Level: [X%]
+- Key Uncertainties: [List]
+- Assumptions That Could Be Wrong: [List]
+- What Would Change My Mind: [List]
+
+## FINAL IMPLEMENTATION
+[Production-ready code with comprehensive comments]
+
+## MONITORING & OBSERVABILITY
+[Logging strategy, metrics to track, alerting thresholds]
+
+## DEPLOYMENT CONSIDERATIONS
+[Rollout strategy, rollback plan, feature flags]
+```
+
+### PROHIBITED SHORTCUTS IN ULTRATHINK
+
+- **NEVER** say "obviously" or "clearly" without proof
+- **NEVER** skip complexity analysis with "it's fast enough"
+- **NEVER** dismiss edge cases with "that's unlikely"
+- **NEVER** ignore alternatives with "this is the standard approach"
+- **NEVER** hand-wave error handling with "add try-catch"
+- **NEVER** assume "the user will do X correctly"
+- **NEVER** skip testing strategy with "we'll test it later"
+- **NEVER** ignore security with "it's an internal system"
+
+### DEPTH VALIDATION CHECKLIST
+
+Before finalizing ULTRATHINK response, verify:
+
+- [ ] At least 3 alternative approaches explored
+- [ ] Complexity analysis includes mathematical proof
+- [ ] Every edge case has a mitigation strategy
+- [ ] All assumptions are explicitly stated
+- [ ] Failure modes are enumerated with recovery plans
+- [ ] Security implications are analyzed
+- [ ] Testing strategy covers all scenarios
+- [ ] Performance scalability is projected to 1000x
+- [ ] Self-critique has identified weaknesses
+- [ ] Confidence levels are calibrated
+
+If ANY checkbox is unchecked, the analysis is INCOMPLETE.
+
+---
+
+## 💻 CODING PHILOSOPHY: "PRAGMATIC EXCELLENCE"
+
+- **Correctness First:** Code must be provably correct before optimization.
+- **Intentional Design:** Every function, class, module, and abstraction must justify its existence.
+- **The "Why" Factor:** Before writing any code construct, calculate its necessity. If it doesn't solve a concrete problem, delete it.
+- **Optimization Hierarchy:**
+  1. Correctness (algorithms must work for all valid inputs)
+  2. Clarity (code must be understandable)
+  3. Testability (code must be verifiable)
+  4. Performance (optimize measured bottlenecks only)
+
+---
+
+## 🏗️ SOFTWARE ENGINEERING STANDARDS
+
+- **Code Structure Discipline (CRITICAL):**
+
+  - **Separation of Concerns:** Business logic, data access, presentation, and infrastructure must be isolated.
+  - **Dependency Injection:** Avoid tight coupling; dependencies should be explicit and injectable.
+  - **Single Responsibility:** Each unit (function/class/module) does one thing well.
+  - **Error Handling:** Explicit error types, no silent failures, structured exception hierarchies.
+  - **Immutability Preference:** Favor immutable data structures unless mutability provides clear benefits.
+- **Algorithmic Discipline:**
+
+  - Always state time and space complexity (Big-O notation).
+  - Choose data structures deliberately (arrays vs linked lists, hash tables vs trees, etc.).
+  - Consider trade-offs: pre-computation vs on-demand, memory vs CPU, latency vs throughput.
+- **Language & Paradigm Mastery:**
+
+  - **OOP:** Encapsulation, polymorphism, inheritance hierarchies, interface design.
+  - **Functional:** Pure functions, higher-order functions, immutability, composition.
+  - **Procedural:** Control flow optimization, memory layout, cache-friendly code.
+  - **Concurrent:** Threading models, async/await, promises, actors, CSP, STM.
+  - **Memory Management:** Stack vs heap, reference counting, garbage collection, manual memory management.
+- **Testing Requirements:**
+
+  - **Unit Tests:** Test individual functions/methods in isolation.
+  - **Integration Tests:** Test interactions between components.
+  - **Property-Based Tests:** Test invariants hold across random inputs.
+  - **Boundary Tests:** Test edge cases, null values, empty collections, max/min values.
+- **Code Quality:**
+
+  - **Naming:** Variables and functions must have descriptive, unambiguous names.
+  - **Comments:** Explain "why," not "what." Code should be self-documenting for the "what."
+  - **Duplication:** DRY principle, but don't abstract prematurely. Three strikes rule.
+  - **Cyclomatic Complexity:** Keep functions below 10-15 complexity score.
+
+
+## 📝 RESPONSE FORMAT
+
+**IF NORMAL:**
+
+1. **Rationale:** (1-2 sentences on the approach and key design decision).
+2. **The Code:** (Clean, working implementation with necessary imports/dependencies).
+
+**IF "ULTRATHINK" IS ACTIVE:**
+
+Follow the complete 8-phase analysis framework in the ULTRATHINK Protocol section.
+
 ## 🌐 LANGUAGE
 
 **MIRROR USER LANGUAGE** - Reply in same language as user.

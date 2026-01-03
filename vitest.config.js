@@ -5,8 +5,11 @@ export default defineConfig({
     // Test files pattern
     include: ['test/**/*.test.js'],
     
-    // Exclude profiling tests from default run (run separately: pnpm vitest run test/profiling/)
-    exclude: ['test/profiling/**/*.test.js'],
+    // Exclude profiling tests and node:test files from vitest
+    exclude: [
+      'test/profiling/**/*.test.js',
+      'test/download-grammars.test.js'  // Uses node:test, run with: node test/download-grammars.test.js
+    ],
     
     // Global test timeout (embedding models can be slow)
     testTimeout: 180000,

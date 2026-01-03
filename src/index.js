@@ -106,6 +106,29 @@ if (workspaceIndex !== -1) {
   }
 }
 
+/**
+ * Print a formatted startup summary box (ASCII-safe for all terminals)
+ */
+function printStartupSummary(config, cacheSize, processorDesc) {
+  const version = packageJson.version;
+  const modelShort = config.embeddingModel.split('/').pop().slice(-28);
+  const device = processorDesc.split('(')[0].trim();
+  
+  const lines = [
+    '',
+    '+' + '─'.repeat(44) + '+',
+    '│  Semantic Search MCP Server v' + version.padEnd(12) + '│',
+    '+' + '─'.repeat(44) + '+',
+    '│  Device:  ' + device.padEnd(33) + '│',
+    '│  Model:   ' + modelShort.padEnd(33) + '│',
+    '│  Cached:  ' + (cacheSize + ' chunks').padEnd(33) + '│',
+    '+' + '─'.repeat(44) + '+',
+    ''
+  ];
+  
+  process.stderr.write(lines.join('\n') + '\n');
+}
+
 // Global state
 let processor = null;
 let cache = null;
@@ -147,6 +170,9 @@ async function initialize() {
   // Initialize cache
   cache = new EmbeddingsCache(config);
   await cache.load();
+
+  // Display startup summary box
+  printStartupSummary(config, cache.size, processor.getDescription());
 
   // Initialize feature instances
   indexer = new CodebaseIndexer(processor, cache, config, null);

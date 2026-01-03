@@ -35,6 +35,8 @@ export class AsyncBatchQueue {
     this.results = new Map();
     this.highestIndex = -1;
     this.allEnqueued = false;
+    /** @private @type {Function|null} - Resolver for flush() promise */
+    this._flushResolver = null;
   }
 
   /**
@@ -91,24 +93,31 @@ export class AsyncBatchQueue {
     } finally {
       this.running--;
       this._tryRunNext();
+      
+      // FIX P1.1: Notify flush() when all operations complete (no more spin-wait!)
+      if (this.allEnqueued && this.running === 0 && this.queue.length === 0) {
+        this._notifyFlushComplete();
+      }
     }
   }
 
   /**
-   * Mark that all operations have been enqueued and wait for completion
-   * Returns results in original index order
-   * 
-   * @returns {Promise<{results: any[], errors: Map<number, Error>}>}
+   * Notify that all queued operations have completed
+   * @private
    */
-  async flush() {
-    this.allEnqueued = true;
-    
-    // Wait for all in-flight operations
-    while (this.running > 0 || this.queue.length > 0) {
-      await new Promise(resolve => setTimeout(resolve, 1));
+  _notifyFlushComplete() {
+    if (this._flushResolver) {
+      const resolver = this._flushResolver;
+      this._flushResolver = null;
+      resolver();
     }
-    
-    // Collect results in order
+  }
+
+  /**
+   * Collect results in order after all operations complete
+   * @private
+   */
+  _collectResults() {
     const orderedResults = [];
     const errors = new Map();
     
@@ -130,6 +139,30 @@ export class AsyncBatchQueue {
   }
 
   /**
+   * Mark that all operations have been enqueued and wait for completion
+   * Returns results in original index order
+   * 
+   * FIX P1.1: Uses promise-based completion instead of spin-wait polling
+   * 
+   * @returns {Promise<{results: any[], errors: Map<number, Error>}>}
+   */
+  async flush() {
+    this.allEnqueued = true;
+    
+    // If already complete, return immediately
+    if (this.running === 0 && this.queue.length === 0) {
+      return this._collectResults();
+    }
+    
+    // Wait for completion notification (no more spin-wait!)
+    await new Promise(resolve => {
+      this._flushResolver = resolve;
+    });
+    
+    return this._collectResults();
+  }
+
+  /**
    * Enqueue all operations and flush in one call
    * Convenience method for simpler usage pattern
    * 
@@ -146,3 +179,4 @@ export class AsyncBatchQueue {
     return this.flush();
   }
 }
+

@@ -4,6 +4,7 @@ import { cosineSimilarity, cosineSimilarityWithNorm } from "../utils/vector-math
 import { preprocessQuery, splitCodeIdentifiers, detectQueryIntent } from "./query-preprocessor.js";
 import { BM25, weightedScoreFusion } from "./bm25.js";
 import { searchLog as log } from "../utils/logger.js";
+import { rerankResults, isCrossEncoderReady } from "./cross-encoder.js";
 
 /**
  * Fix #5: Validate that a file path is safely within the search directory.
@@ -50,10 +51,10 @@ export class HybridSearch {
     this.bm25 = null;  // Lazy-initialized BM25 index
     this.lastVectorStoreSize = 0;  // Track for index rebuild
     
-    // Query embedding cache with LRU eviction (Task 3.2)
+    // Query embedding cache with LRU eviction 
     this.queryCache = new LRUCache({
       max: config.queryCacheSize || 1000,        // Max entries
-      maxSize: 50 * 1024 * 1024,                 // 50MB max size
+      maxSize: 19 * 1024 * 1024,                  // 5MB max size (each embedding ~1.5KB)
       sizeCalculation: (value) => {
         // Estimate size based on embedding length (Float32Array = 4 bytes per element)
         return value.embedding?.length * 4 || value.vector?.length * 4 || 100;
@@ -176,7 +177,7 @@ export class HybridSearch {
       if (cached !== undefined) {
         queryVector = cached.vector;
         queryNorm = cached.norm;
-        log.debug(`[Search] Query cache hit: "${query.substring(0, 30)}${query.length > 30 ? '...' : ''}"`);        
+        log.debug(`Query cache hit: "${query.substring(0, 30)}${query.length > 30 ? '...' : ''}"`);        
       }
     }
     
@@ -345,10 +346,28 @@ export class HybridSearch {
     
     const results = deduped;
 
+    // === Stage 5: Optional Cross-Encoder Reranking ===
+    let finalResults = results;
+    let usedCrossEncoder = false;
+    let rerankTimeMs = 0;
+
+    if (this.config.useCrossEncoder && results.length > 1) {
+      try {
+        const rerankStart = Date.now();
+        finalResults = await rerankResults(query, results, max);
+        rerankTimeMs = Date.now() - rerankStart;
+        usedCrossEncoder = true;
+        log.debug(`Cross-encoder reranked ${results.length} results in ${rerankTimeMs}ms`);
+      } catch (err) {
+        log.warn(`Cross-encoder failed, using original ranking: ${err.message}`);
+        finalResults = results;
+      }
+    }
+
     const searchTime = Date.now() - startTime;
 
     return { 
-      results, 
+      results: finalResults, 
       message: null,
       diagnostics: {
         query: query,
@@ -358,7 +377,10 @@ export class HybridSearch {
         chunksSearched: searchableStore.length,
         chunksFiltered: filteredCount,
         searchTimeMs: searchTime,
-        queryCacheSize: this.queryCache.size
+        queryCacheSize: this.queryCache.size,
+        usedCrossEncoder,
+        rerankTimeMs,
+        crossEncoderReady: isCrossEncoderReady()
       }
     };
   }
@@ -369,7 +391,7 @@ export class HybridSearch {
    */
   clearQueryCache() {
     this.queryCache.clear();
-    log.debug('[Search] Query cache cleared');
+    log.debug('Query cache cleared');
   }
 
   formatResults(results, diagnostics = null) {

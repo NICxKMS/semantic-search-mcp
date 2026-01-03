@@ -17,7 +17,7 @@ import fs from 'fs/promises';
 export class GpuEmbeddingProcessor extends EmbeddingProcessor {
   constructor(config) {
     super(config);
-    // V8 optimization (Task 4.1): Initialize ALL properties explicitly
+    // V8 optimization : Initialize ALL properties explicitly
     // This helps V8 create optimized hidden classes
     this.device = null;
     this.deviceId = null;
@@ -292,7 +292,7 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
   }
 
   /**
-   * Process a single batch - hot path without try-catch (Task 4.2)
+   * Process a single batch - hot path without try-catch 
    * @private
    */
   async _processSingleBatchCore(batch, texts) {
@@ -327,7 +327,7 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
   }
 
   /**
-   * Process a single batch with fallback for failed batches (Task 4.2: wrapper)
+   * Process a single batch with fallback for failed batches 
    * @private
    */
   async _processSingleBatch(batch, batchNum, totalBatches) {

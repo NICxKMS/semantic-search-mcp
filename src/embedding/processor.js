@@ -11,7 +11,7 @@ export class EmbeddingProcessor {
     if (new.target === EmbeddingProcessor) {
       throw new Error('EmbeddingProcessor is abstract and cannot be instantiated directly');
     }
-    // V8 optimization (Task 4.1): Initialize ALL properties explicitly
+    // V8 optimization : Initialize ALL properties explicitly
     // This helps V8 create optimized hidden classes
     this.config = null;
     this.embedder = null;

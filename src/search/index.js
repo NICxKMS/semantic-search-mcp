@@ -5,7 +5,7 @@
  */
 
 export { HybridSearch, getToolDefinition as getHybridSearchToolDef, handleToolCall as handleHybridSearchTool } from './hybrid-search.js';
-export { BM25, tokenize, weightedScoreFusion, reciprocalRankFusion } from './bm25.js';
+export { BM25, tokenize, weightedScoreFusion } from './bm25.js';
 export { 
   preprocessQuery, 
   splitCodeIdentifiers, 
