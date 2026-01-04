@@ -1,5 +1,25 @@
 #!/usr/bin/env node
 import {
+  CpuEmbeddingProcessor,
+  DeviceType,
+  EmbeddingProcessor,
+  ProgressBar,
+  cacheLog,
+  computeVectorNorm,
+  configLog,
+  cosineSimilarity,
+  cosineSimilarityWithNorm,
+  createLogger,
+  detectorLog,
+  embeddingLog,
+  getElapsed,
+  gpuLog,
+  indexerLog,
+  initLogging,
+  searchLog,
+  serverLog
+} from "./chunk-FXVU5HGB.js";
+import {
   GRAMMAR_MANIFEST,
   getChunkTypesForExtension,
   getGrammarFileForExtension,
@@ -305,388 +325,6 @@ var FILE_TYPE_MAP = {
   "*.sln": "dotnet"
 };
 
-// src/core/log-manager.js
-var LogLevel = {
-  DEBUG: 0,
-  INFO: 1,
-  SUCCESS: 1,
-  // Same priority as INFO but distinct visual
-  WARN: 2,
-  ERROR: 3,
-  SILENT: 4
-};
-var LOG_LEVEL_NAMES = {
-  [LogLevel.DEBUG]: "DEBUG",
-  [LogLevel.INFO]: "INFO ",
-  [LogLevel.SUCCESS]: "OK   ",
-  [LogLevel.WARN]: "WARN ",
-  [LogLevel.ERROR]: "ERROR"
-};
-var INDICATORS = {
-  tty: {
-    [LogLevel.DEBUG]: "\u{1F50D}",
-    [LogLevel.INFO]: "\u2139\uFE0F ",
-    [LogLevel.SUCCESS]: "\u2705",
-    [LogLevel.WARN]: "\u26A0\uFE0F ",
-    [LogLevel.ERROR]: "\u274C"
-  },
-  ascii: {
-    [LogLevel.DEBUG]: "[?]",
-    [LogLevel.INFO]: "[i]",
-    [LogLevel.SUCCESS]: "[+]",
-    [LogLevel.WARN]: "[!]",
-    [LogLevel.ERROR]: "[X]"
-  }
-};
-var COLORS = {
-  reset: "\x1B[0m",
-  dim: "\x1B[2m",
-  red: "\x1B[31m",
-  yellow: "\x1B[33m",
-  blue: "\x1B[34m",
-  cyan: "\x1B[36m",
-  green: "\x1B[32m"
-};
-var LogManager = class {
-  constructor() {
-    this.level = LogLevel.INFO;
-    this.activeProgressBar = null;
-    this.isTTY = process.stderr.isTTY;
-    this.format = process.env.LOG_FORMAT === "json" ? "json" : "text";
-  }
-  setLevel(level) {
-    this.level = level;
-  }
-  setFormat(format) {
-    this.format = format === "json" ? "json" : "text";
-  }
-  registerProgressBar(bar) {
-    this.activeProgressBar = bar;
-  }
-  unregisterProgressBar(bar) {
-    if (this.activeProgressBar === bar) {
-      this.activeProgressBar = null;
-    }
-  }
-  /**
-   * Safe serializer for Error objects (preserves stack/message) 
-   * and handles circular references.
-   */
-  _serialize(data) {
-    if (data instanceof Error) {
-      return {
-        ...data,
-        // spread first so we can overwrite/normalize standard props
-        name: data.name,
-        message: data.message,
-        stack: data.stack,
-        cause: data.cause ? this._serialize(data.cause) : void 0
-      };
-    }
-    return data;
-  }
-  _write(level, tag, message, data) {
-    if (level < this.level) return;
-    if (this.format === "json") {
-      this._writeJson(level, tag, message, data);
-    } else {
-      this._writeText(level, tag, message, data);
-    }
-  }
-  _writeJson(level, tag, message, data) {
-    const record = {
-      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-      level: LOG_LEVEL_NAMES[level]?.trim(),
-      tag,
-      message,
-      data: data ? this._serialize(data) : void 0
-    };
-    process.stderr.write(JSON.stringify(record) + "\n");
-  }
-  _writeText(level, tag, message, data) {
-    const timestamp = (/* @__PURE__ */ new Date()).toISOString().split("T")[1].slice(0, 8);
-    const levelName = LOG_LEVEL_NAMES[level] || "UNKNOWN";
-    let color = COLORS.reset;
-    if (level === LogLevel.ERROR) color = COLORS.red;
-    else if (level === LogLevel.WARN) color = COLORS.yellow;
-    else if (level === LogLevel.DEBUG) color = COLORS.dim;
-    const prefix = `${COLORS.dim}${timestamp}${COLORS.reset} ${color}[${levelName}]${COLORS.reset} [${tag}]`;
-    let line = `${prefix} ${message}`;
-    if (data) {
-      if (data instanceof Error) {
-        line += `
-${COLORS.red}${data.stack || data.message}${COLORS.reset}`;
-      } else if (typeof data === "object") {
-        try {
-          line += ` ${COLORS.dim}${JSON.stringify(data, (k, v) => {
-            if (v instanceof Error) {
-              return { name: v.name, message: v.message, stack: v.stack };
-            }
-            return v;
-          })}${COLORS.reset}`;
-        } catch (e) {
-          line += ` ${COLORS.dim}[Circular]${COLORS.reset}`;
-        }
-      } else {
-        line += ` ${data}`;
-      }
-    }
-    if (this.activeProgressBar && this.isTTY) {
-      process.stderr.write("\r\x1B[K");
-      console.error(line);
-      this.activeProgressBar.render();
-    } else {
-      console.error(line);
-    }
-  }
-  debug(tag, msg, data) {
-    this._write(LogLevel.DEBUG, tag, msg, data);
-  }
-  info(tag, msg, data) {
-    this._write(LogLevel.INFO, tag, msg, data);
-  }
-  success(tag, msg, data) {
-    this._write(LogLevel.SUCCESS, tag, msg, data);
-  }
-  warn(tag, msg, data) {
-    this._write(LogLevel.WARN, tag, msg, data);
-  }
-  error(tag, msg, data) {
-    this._write(LogLevel.ERROR, tag, msg, data);
-  }
-  /**
-   * Print a phase banner for clear workflow separation
-   * @param {string} tag - Component tag
-   * @param {string} phaseName - Name of the phase
-   */
-  phase(tag, phaseName) {
-    if (this.format === "json") {
-      this._writeJson(LogLevel.INFO, tag, `Phase: ${phaseName}`, null);
-      return;
-    }
-    const line = "\u2500".repeat(40);
-    const indicator = this.isTTY ? "\u{1F4C1}" : ">>";
-    this._writeText(LogLevel.INFO, tag, `
-${line}
-${indicator} ${phaseName}
-${line}`, null);
-  }
-};
-var logManager = new LogManager();
-
-// src/utils/logger.js
-var timers = /* @__PURE__ */ new Map();
-var TIMER_MAX_AGE_MS = 3e5;
-setInterval(() => {
-  const now = Date.now();
-  for (const [id, timer] of timers.entries()) {
-    if (now - timer.start > TIMER_MAX_AGE_MS) {
-      timers.delete(id);
-    }
-  }
-}, TIMER_MAX_AGE_MS).unref();
-var startupTime = Date.now();
-function formatDuration(ms) {
-  if (ms < 1e3) return `${ms}ms`;
-  if (ms < 6e4) return `${(ms / 1e3).toFixed(1)}s`;
-  const minutes = Math.floor(ms / 6e4);
-  const seconds = (ms % 6e4 / 1e3).toFixed(0);
-  return `${minutes}m ${seconds}s`;
-}
-function createLogger(tag) {
-  return {
-    debug: (msg, data) => logManager.debug(tag, msg, data),
-    info: (msg, data) => logManager.info(tag, msg, data),
-    success: (msg, data) => logManager.success(tag, msg, data),
-    warn: (msg, data) => logManager.warn(tag, msg, data),
-    error: (msg, data) => logManager.error(tag, msg, data),
-    /**
-     * Print a phase banner for clear workflow separation
-     */
-    phase: (phaseName) => logManager.phase(tag, phaseName),
-    /**
-     * Start a timed operation
-     * @returns {string} Timer ID
-     */
-    startTimer: (label) => {
-      const id = `${tag}:${label}:${Date.now()}`;
-      timers.set(id, { label, start: Date.now() });
-      return id;
-    },
-    /**
-     * End a timed operation and log the result
-     */
-    endTimer: (id, message) => {
-      const timer = timers.get(id);
-      if (!timer) return 0;
-      const duration = Date.now() - timer.start;
-      timers.delete(id);
-      logManager.info(tag, `${message || timer.label} (${formatDuration(duration)})`);
-      return duration;
-    },
-    /**
-     * Log with timing in one call
-     */
-    timed: async (label, fn) => {
-      const start = Date.now();
-      try {
-        const result = await fn();
-        const duration = Date.now() - start;
-        logManager.info(tag, `${label} (${formatDuration(duration)})`);
-        return result;
-      } catch (error) {
-        const duration = Date.now() - start;
-        logManager.error(tag, `${label} failed (${formatDuration(duration)}): ${error.message}`);
-        throw error;
-      }
-    },
-    /**
-     * Log with inline duration
-     */
-    withTime: (msg, durationMs) => {
-      logManager.info(tag, `${msg} (${formatDuration(durationMs)})`);
-    }
-  };
-}
-var ProgressBar = class {
-  constructor(tag, options = {}) {
-    this.tag = tag;
-    this.debounceMs = options.debounceMs || 500;
-    this.barWidth = options.barWidth || 20;
-    this.startTime = Date.now();
-    this.lastUpdate = 0;
-    this.pendingUpdate = null;
-    this.isComplete = false;
-    this.isStarted = false;
-    this.currentFile = "";
-    this.filesProcessed = 0;
-    this.totalFiles = 0;
-    this.chunksProcessed = 0;
-    this.totalChunks = 0;
-  }
-  /**
-   * Start the progress bar (force initial render)
-   */
-  start(state) {
-    this.update(state);
-    this.isStarted = true;
-    logManager.registerProgressBar(this);
-    this.render();
-  }
-  /**
-   * Update progress (debounced)
-   */
-  update(state) {
-    if (state.currentFile !== void 0) this.currentFile = state.currentFile;
-    if (state.filesProcessed !== void 0) this.filesProcessed = state.filesProcessed;
-    if (state.totalFiles !== void 0) this.totalFiles = state.totalFiles;
-    if (state.chunksProcessed !== void 0) this.chunksProcessed = state.chunksProcessed;
-    if (state.totalChunks !== void 0) this.totalChunks = state.totalChunks;
-    if (!this.isStarted) return;
-    const now = Date.now();
-    if (now - this.lastUpdate < this.debounceMs) {
-      if (!this.pendingUpdate) {
-        this.pendingUpdate = setTimeout(() => {
-          this.pendingUpdate = null;
-          this.render();
-        }, this.debounceMs);
-      }
-      return;
-    }
-    this.render();
-  }
-  /**
-   * Increment files and optionally chunks (for tight loops)
-   */
-  tick(fileName, addedChunks = 0) {
-    this.filesProcessed++;
-    this.chunksProcessed += addedChunks;
-    if (fileName) this.currentFile = fileName;
-    this.update({});
-  }
-  /**
-   * Render progress bar to stderr
-   */
-  render() {
-    if (this.isComplete) return;
-    this.lastUpdate = Date.now();
-    const elapsed = Date.now() - this.startTime;
-    const filePercent = this.totalFiles > 0 ? Math.round(this.filesProcessed / this.totalFiles * 100) : 0;
-    const filled = Math.min(this.barWidth, Math.round(filePercent / 100 * this.barWidth));
-    const empty = this.barWidth - filled;
-    const bar = "#".repeat(filled) + "-".repeat(empty);
-    const chunksPerSec = elapsed > 0 ? (this.chunksProcessed / (elapsed / 1e3)).toFixed(1) : 0;
-    const elapsedSec = (elapsed / 1e3).toFixed(1);
-    let rightText;
-    if (filePercent >= 100) {
-      rightText = `${elapsedSec}s`;
-    } else {
-      const maxFileLen = 25;
-      rightText = this.currentFile.length > maxFileLen ? "..." + this.currentFile.slice(-maxFileLen + 3) : this.currentFile;
-    }
-    const status = `[${this.tag}] [${bar}] ${filePercent}% | Files: ${this.filesProcessed}/${this.totalFiles} | Chunks: ${this.chunksProcessed}/${this.totalChunks} | ${chunksPerSec} c/s | ${rightText}`;
-    process.stderr.write(`\r\x1B[K${status}`);
-  }
-  /**
-   * Complete progress and print final summary
-   */
-  complete(summary) {
-    if (this.pendingUpdate) {
-      clearTimeout(this.pendingUpdate);
-      this.pendingUpdate = null;
-    }
-    this.isComplete = true;
-    logManager.unregisterProgressBar(this);
-    const elapsed = Date.now() - this.startTime;
-    process.stderr.write("\n");
-    const msg = summary || `Complete: ${this.chunksProcessed} chunks from ${this.filesProcessed} files`;
-    logManager.info(this.tag, `${msg} (${formatDuration(elapsed)})`);
-  }
-  /**
-   * Cancel progress (on error)
-   */
-  cancel(reason) {
-    if (this.pendingUpdate) {
-      clearTimeout(this.pendingUpdate);
-      this.pendingUpdate = null;
-    }
-    this.isComplete = true;
-    logManager.unregisterProgressBar(this);
-    process.stderr.write("\r\x1B[K");
-    logManager.error(this.tag, reason || "Cancelled");
-  }
-};
-function setLogLevel(level) {
-  if (typeof level === "string") {
-    const parsed = LogLevel[level.toUpperCase()];
-    if (parsed !== void 0) {
-      logManager.setLevel(parsed);
-    } else {
-      logManager.setLevel(LogLevel.INFO);
-    }
-  } else {
-    logManager.setLevel(level);
-  }
-}
-function initLogging(config3) {
-  if (config3?.logLevel) {
-    setLogLevel(config3.logLevel);
-  } else if (config3?.verbose) {
-    setLogLevel(LogLevel.DEBUG);
-  }
-}
-function getElapsed() {
-  return formatDuration(Date.now() - startupTime);
-}
-var serverLog = createLogger("Server");
-var configLog = createLogger("Config");
-var indexerLog = createLogger("Indexer");
-var searchLog = createLogger("Search");
-var cacheLog = createLogger("Cache");
-var embeddingLog = createLogger("Embedding");
-var gpuLog = createLogger("GPU");
-var detectorLog = createLogger("Detector");
-
 // src/project/detector.js
 var COMPILED_WILDCARD_PATTERNS = /* @__PURE__ */ new Map();
 for (const pattern of Object.keys(FILE_TYPE_MAP)) {
@@ -752,127 +390,502 @@ var ProjectDetector = class {
   }
 };
 
+// src/core/constants.js
+var MAX_QUERY_LENGTH = 1e4;
+var QUERY_CACHE_MAX_SIZE_BYTES = 5 * 1024 * 1024;
+var QUERY_CACHE_DEFAULT_SIZE = 1e3;
+var SYMBOL_MATCH_BOOST = 0.02;
+var DEFAULT_SEMANTIC_CANDIDATES = 100;
+var DEFAULT_MAX_RESULTS = 10;
+var DEFAULT_MAX_VECTORS = 1e5;
+var DEFAULT_EVICTION_RATIO = 0.1;
+var WORKER_BATCH_TIMEOUT_MS = 3e5;
+var WORKER_INIT_TIMEOUT_MS = 12e4;
+var MAX_AST_DEPTH = 500;
+var DEFAULT_MAX_FILE_SIZE = 1024 * 1024;
+var DEFAULT_GPU_FAILURE_THRESHOLD = 3;
+var DEFAULT_GPU_RESET_TIMEOUT_MS = 6e4;
+var BM25_K1 = 1.5;
+var BM25_B = 0.75;
+
 // src/core/config.js
-var DEFAULT_CONFIG = {
-  searchDirectory: ".",
-  fileExtensions: [
-    // JavaScript/TypeScript
-    "js",
-    "ts",
-    "jsx",
-    "tsx",
-    "mjs",
-    "cjs",
-    // Styles
-    "css",
-    "scss",
-    "sass",
-    "less",
-    "styl",
-    // Markup
-    "html",
-    "htm",
-    "xml",
-    "svg",
-    // Python
-    "py",
-    "pyw",
-    "pyx",
-    // Java/Kotlin/Scala
-    "java",
-    "kt",
-    "kts",
-    "scala",
-    // C/C++
-    "c",
-    "cpp",
-    "cc",
-    "cxx",
-    "h",
-    "hpp",
-    "hxx",
-    // C#
-    "cs",
-    "csx",
-    // Go
-    "go",
-    // Rust
-    "rs",
-    // Ruby
-    "rb",
-    "rake",
-    // PHP
-    "php",
-    "phtml",
-    // Swift
-    "swift",
-    // Shell scripts
-    "sh",
-    "bash",
-    "zsh",
-    "fish",
-    // Config & Data
-    "json",
-    "yaml",
-    "yml",
-    "toml",
-    "ini",
-    "env",
-    // Documentation
-    "md",
-    "mdx",
-    "txt",
-    "rst",
-    // Database
-    "sql",
-    // Other
-    "r",
-    "R",
-    "lua",
-    "vim",
-    "pl",
-    "pm"
-  ],
-  excludePatterns: [
-    // Gitignore-style patterns (no need for ** prefix/suffix)
-    "node_modules/",
-    "dist/",
-    "build/",
-    ".git/",
-    "coverage/",
-    ".next/",
-    "target/",
-    "vendor/",
-    ".workspace-semantic-index-cache/"
-  ],
-  fileProcessingBatchSize: 100,
-  // Batch size for file processing (renamed from batchSize for clarity)
-  maxFileSize: 1048576,
-  // 1MB - skip files larger than this
-  maxResults: 5,
-  enableCache: true,
-  cacheDirectory: "./.workspace-semantic-index-cache",
-  watchFiles: false,
-  verbose: false,
-  workerThreads: 1,
-  // Number of worker processes (1 recommended with ONNX threading)
-  numThreads: 0,
-  // ONNX intra-op threads: 0 = auto (all cores), or set specific number
-  embeddingModel: "Xenova/all-MiniLM-L6-v2",
-  semanticWeight: 0.7,
-  exactMatchBoost: 1.5,
-  smartIndexing: true,
-  device: "auto",
-  // "auto", "dml", "cpu"
-  dtype: "fp32",
-  // "fp32", "fp16", "q8", "q4" - GPU precision
-  embeddingBatchSize: 32,
-  // Batch size for GPU embedding (1 = sequential, 32 = optimal for most GPUs)
-  embeddingDimension: null
-  // null = use model's full dimension, or set to 256, 384, 512, etc. (Matryoshka)
+var SCHEMA = {
+  searchDirectory: {
+    default: ".",
+    type: "string"
+  },
+  fileExtensions: {
+    default: [
+      // JavaScript/TypeScript
+      "js",
+      "ts",
+      "jsx",
+      "tsx",
+      "mjs",
+      "cjs",
+      // Styles
+      "css",
+      "scss",
+      "sass",
+      "less",
+      "styl",
+      // Markup
+      "html",
+      "htm",
+      "xml",
+      "svg",
+      // Python
+      "py",
+      "pyw",
+      "pyx",
+      // Java/Kotlin/Scala
+      "java",
+      "kt",
+      "kts",
+      "scala",
+      // C/C++
+      "c",
+      "cpp",
+      "cc",
+      "cxx",
+      "h",
+      "hpp",
+      "hxx",
+      // C#
+      "cs",
+      "csx",
+      // Go
+      "go",
+      // Rust
+      "rs",
+      // Ruby
+      "rb",
+      "rake",
+      // PHP
+      "php",
+      "phtml",
+      // Swift
+      "swift",
+      // Shell scripts
+      "sh",
+      "bash",
+      "zsh",
+      "fish",
+      // Config & Data
+      "json",
+      "yaml",
+      "yml",
+      "toml",
+      "ini",
+      "env",
+      // Documentation
+      "md",
+      "mdx",
+      "txt",
+      "rst",
+      // Database
+      "sql",
+      // Other
+      "r",
+      "R",
+      "lua",
+      "vim",
+      "pl",
+      "pm"
+    ],
+    type: "array"
+  },
+  excludePatterns: {
+    default: [
+      "node_modules/",
+      "dist/",
+      "build/",
+      ".git/",
+      "coverage/",
+      ".next/",
+      "target/",
+      "vendor/",
+      ".workspace-semantic-index-cache/"
+    ],
+    type: "array"
+  },
+  fileProcessingBatchSize: {
+    default: 128,
+    type: "number",
+    min: 1,
+    max: 1e3
+  },
+  maxFileSize: {
+    default: DEFAULT_MAX_FILE_SIZE,
+    type: "number",
+    min: 1024,
+    max: 104857600
+  },
+  maxResults: {
+    default: DEFAULT_MAX_RESULTS,
+    type: "number",
+    min: 1,
+    max: 100
+  },
+  enableCache: {
+    default: true,
+    type: "boolean"
+  },
+  cacheDirectory: {
+    default: "./.workspace-semantic-index-cache",
+    type: "string"
+  },
+  watchFiles: {
+    default: false,
+    type: "boolean"
+  },
+  verbose: {
+    default: false,
+    type: "boolean"
+  },
+  workerThreads: {
+    default: 1,
+    oneOf: ["auto", { type: "number", min: 1, max: 64 }]
+  },
+  numThreads: {
+    default: 0,
+    type: "number",
+    min: 0,
+    max: 256
+  },
+  embeddingModel: {
+    default: "Xenova/all-MiniLM-L6-v2",
+    type: "string"
+  },
+  semanticWeight: {
+    default: 0.7,
+    type: "number",
+    min: 0,
+    max: 1
+  },
+  exactMatchBoost: {
+    default: 1.5,
+    type: "number",
+    min: 0,
+    max: 10
+  },
+  smartIndexing: {
+    default: true,
+    type: "boolean"
+  },
+  device: {
+    default: "auto",
+    type: "string",
+    enum: ["auto", "cpu", "dml", "cuda", "webgpu"]
+  },
+  dtype: {
+    default: "fp32",
+    type: "string",
+    enum: ["fp32", "fp16", "q8", "q4"]
+  },
+  embeddingBatchSize: {
+    default: 32,
+    type: "number",
+    min: 1,
+    max: 256
+  },
+  embeddingDimension: {
+    default: null,
+    oneOf: [null, { type: "number", min: 64, max: 4096 }]
+  },
+  gpuFailureThreshold: {
+    default: DEFAULT_GPU_FAILURE_THRESHOLD,
+    type: "number",
+    min: 1,
+    max: 20
+  },
+  gpuResetTimeout: {
+    default: DEFAULT_GPU_RESET_TIMEOUT_MS,
+    type: "number",
+    min: 1e3,
+    max: 6e5
+  },
+  maxVectors: {
+    default: DEFAULT_MAX_VECTORS,
+    type: "number",
+    min: 1e3,
+    max: 1e6
+  },
+  evictionRatio: {
+    default: DEFAULT_EVICTION_RATIO,
+    type: "number",
+    min: 0.01,
+    max: 0.5
+  },
+  keepWorkersAlive: {
+    default: true,
+    type: "boolean"
+  },
+  useQueryCache: {
+    default: void 0,
+    // Optional
+    type: "boolean"
+  },
+  queryCacheSize: {
+    default: void 0,
+    // Optional
+    type: "number",
+    min: 100,
+    max: 1e4
+  },
+  useBM25: {
+    default: void 0,
+    // Optional
+    type: "boolean"
+  },
+  useCrossEncoder: {
+    default: void 0,
+    // Optional
+    type: "boolean"
+  },
+  crossEncoderModel: {
+    default: void 0,
+    // Optional
+    type: "string"
+  },
+  batchSize: {
+    default: void 0,
+    // Optional (legacy alias for fileProcessingBatchSize)
+    type: "number",
+    min: 1,
+    max: 1e3
+  },
+  gpuId: {
+    default: void 0,
+    // Optional
+    type: "number",
+    min: 0,
+    max: 16
+  }
 };
+var DEPRECATED_OPTIONS = {
+  chunkSize: "chunkSize is no longer used - chunking is now model-based",
+  chunkOverlap: "chunkOverlap is no longer used - chunking is now model-based"
+};
+function parseEnvString(key, allowed = null) {
+  const value = process.env[key];
+  if (value === void 0) return void 0;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return void 0;
+  if (allowed && !allowed.includes(trimmed)) {
+    configLog.warn(`Invalid ${key}: "${trimmed}", must be one of [${allowed.join(", ")}]`);
+    return void 0;
+  }
+  return trimmed;
+}
+function parseEnvInt(key, min = -Infinity, max = Infinity) {
+  const value = process.env[key];
+  if (value === void 0) return void 0;
+  const num = parseInt(value, 10);
+  if (isNaN(num)) {
+    configLog.warn(`Invalid ${key}: "${value}" is not a number`);
+    return void 0;
+  }
+  if (num < min || num > max) {
+    configLog.warn(`Invalid ${key}: ${num} must be between ${min} and ${max}`);
+    return void 0;
+  }
+  return num;
+}
+function parseEnvFloat(key, min = -Infinity, max = Infinity) {
+  const value = process.env[key];
+  if (value === void 0) return void 0;
+  const num = parseFloat(value);
+  if (isNaN(num)) {
+    configLog.warn(`Invalid ${key}: "${value}" is not a number`);
+    return void 0;
+  }
+  if (num < min || num > max) {
+    configLog.warn(`Invalid ${key}: ${num} must be between ${min} and ${max}`);
+    return void 0;
+  }
+  return num;
+}
+function parseEnvBoolean(key) {
+  const value = process.env[key];
+  if (value === void 0) return void 0;
+  const lower = value.toLowerCase();
+  if (["true", "1", "yes", "on"].includes(lower)) return true;
+  if (["false", "0", "no", "off"].includes(lower)) return false;
+  configLog.warn(`Invalid ${key}: "${value}" is not a boolean`);
+  return void 0;
+}
+function parseEnvWorkers(key) {
+  const value = process.env[key];
+  if (value === void 0) return void 0;
+  const trimmed = value.trim().toLowerCase();
+  if (trimmed === "auto") return "auto";
+  const num = parseInt(trimmed, 10);
+  if (isNaN(num) || num < 1 || num > 64) {
+    configLog.warn(`Invalid ${key}: must be 'auto' or number 1-64`);
+    return void 0;
+  }
+  return num;
+}
+function loadEnvOverrides() {
+  const overrides = {};
+  const overriddenKeys = [];
+  const verbose = parseEnvBoolean("SMART_CODING_VERBOSE");
+  if (verbose !== void 0) {
+    overrides.verbose = verbose;
+    overriddenKeys.push("verbose");
+  }
+  const smartIndexing = parseEnvBoolean("SMART_CODING_SMART_INDEXING");
+  if (smartIndexing !== void 0) {
+    overrides.smartIndexing = smartIndexing;
+    overriddenKeys.push("smartIndexing");
+  }
+  const watchFiles = parseEnvBoolean("SMART_CODING_WATCH_FILES");
+  if (watchFiles !== void 0) {
+    overrides.watchFiles = watchFiles;
+    overriddenKeys.push("watchFiles");
+  }
+  const batchSize = parseEnvInt("SMART_CODING_BATCH_SIZE", 1, 1e3);
+  if (batchSize !== void 0) {
+    overrides.batchSize = batchSize;
+    overriddenKeys.push("batchSize");
+  }
+  const maxFileSize = parseEnvInt("SMART_CODING_MAX_FILE_SIZE", 1024, 104857600);
+  if (maxFileSize !== void 0) {
+    overrides.maxFileSize = maxFileSize;
+    overriddenKeys.push("maxFileSize");
+  }
+  const maxResults = parseEnvInt("SMART_CODING_MAX_RESULTS", 1, 100);
+  if (maxResults !== void 0) {
+    overrides.maxResults = maxResults;
+    overriddenKeys.push("maxResults");
+  }
+  const semanticWeight = parseEnvFloat("SMART_CODING_SEMANTIC_WEIGHT", 0, 1);
+  if (semanticWeight !== void 0) {
+    overrides.semanticWeight = semanticWeight;
+    overriddenKeys.push("semanticWeight");
+  }
+  const exactMatchBoost = parseEnvFloat("SMART_CODING_EXACT_MATCH_BOOST", 0, Infinity);
+  if (exactMatchBoost !== void 0) {
+    overrides.exactMatchBoost = exactMatchBoost;
+    overriddenKeys.push("exactMatchBoost");
+  }
+  const embeddingModel = parseEnvString("SMART_CODING_EMBEDDING_MODEL");
+  if (embeddingModel !== void 0) {
+    overrides.embeddingModel = embeddingModel;
+    overriddenKeys.push("embeddingModel");
+  }
+  const workerThreads = parseEnvWorkers("SMART_CODING_WORKER_THREADS");
+  if (workerThreads !== void 0) {
+    overrides.workerThreads = workerThreads;
+    overriddenKeys.push("workerThreads");
+  }
+  return { overrides, overriddenKeys };
+}
+var DEFAULT_CONFIG = Object.fromEntries(
+  Object.entries(SCHEMA).filter(([_, schema]) => schema.default !== void 0).map(([key, schema]) => [key, schema.default])
+);
+function validateField(key, value, schema) {
+  if (value === void 0) {
+    return { value: schema.default };
+  }
+  if (schema.oneOf) {
+    const valid = schema.oneOf.some((option) => {
+      if (option === null) return value === null;
+      if (typeof option === "string") return value === option;
+      if (option.type === "number") {
+        return typeof value === "number" && !isNaN(value) && (option.min === void 0 || value >= option.min) && (option.max === void 0 || value <= option.max);
+      }
+      return false;
+    });
+    if (!valid) {
+      return {
+        value: schema.default,
+        warning: `${key}: "${value}" is invalid, using default ${schema.default}`
+      };
+    }
+    return { value };
+  }
+  if (schema.type) {
+    const actualType = Array.isArray(value) ? "array" : typeof value;
+    if (actualType !== schema.type) {
+      return {
+        value: schema.default,
+        warning: `${key}: expected ${schema.type}, got ${actualType}, using default ${JSON.stringify(schema.default)}`
+      };
+    }
+  }
+  if (schema.enum) {
+    if (!schema.enum.includes(value)) {
+      return {
+        value: schema.default,
+        warning: `${key}: "${value}" must be one of [${schema.enum.join(", ")}], using default "${schema.default}"`
+      };
+    }
+  }
+  if (schema.type === "number") {
+    if (schema.min !== void 0 && value < schema.min) {
+      return {
+        value: schema.default,
+        warning: `${key}: ${value} is below minimum ${schema.min}, using default ${schema.default}`
+      };
+    }
+    if (schema.max !== void 0 && value > schema.max) {
+      return {
+        value: schema.default,
+        warning: `${key}: ${value} is above maximum ${schema.max}, using default ${schema.default}`
+      };
+    }
+  }
+  if (schema.validate && typeof schema.validate === "function") {
+    const result = schema.validate(value);
+    if (result !== true) {
+      return {
+        value: schema.default,
+        warning: `${key}: ${result || "validation failed"}, using default ${JSON.stringify(schema.default)}`
+      };
+    }
+  }
+  return { value };
+}
+function sanitizeConfigKeys(userConfig) {
+  const dangerous = ["__proto__", "constructor", "prototype"];
+  for (const key of dangerous) {
+    if (key in userConfig) {
+      configLog.warn(`Config: ignoring dangerous key "${key}"`);
+      delete userConfig[key];
+    }
+  }
+  return userConfig;
+}
+function validateConfig(userConfig) {
+  const warnings = [];
+  const validatedConfig = {};
+  for (const [key, message] of Object.entries(DEPRECATED_OPTIONS)) {
+    if (key in userConfig) {
+      warnings.push(`DEPRECATED: ${message}`);
+      delete userConfig[key];
+    }
+  }
+  for (const key of Object.keys(userConfig)) {
+    if (!SCHEMA[key]) {
+      warnings.push(`Unknown config key: "${key}" (ignored)`);
+    }
+  }
+  for (const [key, schema] of Object.entries(SCHEMA)) {
+    const { value, warning } = validateField(key, userConfig[key], schema);
+    if (value !== void 0) {
+      validatedConfig[key] = value;
+    }
+    if (warning) {
+      warnings.push(warning);
+    }
+  }
+  return { config: validatedConfig, warnings };
+}
 var config = { ...DEFAULT_CONFIG };
 async function loadConfig(workspaceDir2 = null) {
+  const warnings = [];
   try {
     let baseDir;
     let configPath;
@@ -888,17 +901,31 @@ async function loadConfig(workspaceDir2 = null) {
     try {
       const configData = await fs2.readFile(configPath, "utf-8");
       userConfig = JSON.parse(configData);
+      configLog.info("Loaded configuration from config.json");
     } catch (configError) {
-      if (workspaceDir2) {
-        configLog.info(`No config.json in workspace, using defaults`);
+      if (configError.code === "ENOENT") {
+        if (workspaceDir2) {
+          configLog.info(`No config.json in workspace, using defaults`);
+        } else {
+          configLog.info(`No config.json found, using defaults`);
+        }
+      } else if (configError instanceof SyntaxError) {
+        warnings.push(`config.json: Invalid JSON syntax - ${configError.message}`);
+        configLog.warn(`Invalid JSON in config.json: ${configError.message}`);
       } else {
-        configLog.info(`No config.json found: ${configError.message}`);
+        warnings.push(`config.json: ${configError.message}`);
+        configLog.warn(`Error reading config.json: ${configError.message}`);
       }
     }
-    config = { ...DEFAULT_CONFIG, ...userConfig };
+    userConfig = sanitizeConfigKeys(userConfig);
+    const mergedConfig = { ...DEFAULT_CONFIG, ...userConfig };
+    const { config: validatedConfig, warnings: validationWarnings } = validateConfig(mergedConfig);
+    warnings.push(...validationWarnings);
+    config = validatedConfig;
     if (workspaceDir2) {
       config.searchDirectory = baseDir;
       config.cacheDirectory = path2.join(baseDir, ".workspace-semantic-index-cache");
+      configLog.info(`Workspace mode: forced searchDirectory to ${baseDir}`);
     } else {
       config.searchDirectory = path2.resolve(baseDir, config.searchDirectory);
       config.cacheDirectory = path2.resolve(baseDir, config.cacheDirectory);
@@ -919,90 +946,96 @@ async function loadConfig(workspaceDir2 = null) {
         configLog.info("No project markers detected, using default patterns");
       }
     }
-    configLog.info("Loaded configuration from config.json");
   } catch (error) {
-    configLog.warn("Using default configuration (config.json not found or invalid)");
+    warnings.push(`Configuration error: ${error.message}`);
+    configLog.warn("Using default configuration due to error");
     configLog.info(`Error: ${error.message}`);
+    config = { ...DEFAULT_CONFIG };
   }
-  if (process.env.SMART_CODING_VERBOSE !== void 0) {
-    const value = process.env.SMART_CODING_VERBOSE;
-    if (value === "true" || value === "false") {
-      config.verbose = value === "true";
+  const { overrides: envOverrides, overriddenKeys } = loadEnvOverrides();
+  for (const key of overriddenKeys) {
+    const oldValue = config[key];
+    const newValue = envOverrides[key];
+    if (oldValue !== newValue) {
+      configLog.info(`Env override: ${key} = ${JSON.stringify(newValue)} (was ${JSON.stringify(oldValue)})`);
     }
   }
-  if (process.env.SMART_CODING_BATCH_SIZE !== void 0) {
-    const value = parseInt(process.env.SMART_CODING_BATCH_SIZE, 10);
-    if (!isNaN(value) && value > 0 && value <= 1e3) {
-      config.batchSize = value;
-    } else {
-      configLog.info(`Invalid SMART_CODING_BATCH_SIZE: ${process.env.SMART_CODING_BATCH_SIZE}, using default`);
+  Object.assign(config, envOverrides);
+  const frozenConfig = Object.freeze(config);
+  return {
+    config: frozenConfig,
+    warnings
+  };
+}
+
+// src/core/errors.js
+var ErrorCodes = Object.freeze({
+  /** Configuration is invalid or missing required fields */
+  INVALID_CONFIG: "INVALID_CONFIG",
+  /** Indexing operation failed */
+  INDEX_FAILED: "INDEX_FAILED",
+  /** Search operation failed */
+  SEARCH_FAILED: "SEARCH_FAILED",
+  /** Embedding generation failed */
+  EMBEDDING_FAILED: "EMBEDDING_FAILED",
+  /** Cache file is corrupted or unreadable */
+  CACHE_CORRUPTED: "CACHE_CORRUPTED",
+  /** Rate limit exceeded */
+  RATE_LIMITED: "RATE_LIMITED",
+  /** File not found or inaccessible */
+  FILE_NOT_FOUND: "FILE_NOT_FOUND",
+  /** Tree-sitter grammar failed to load */
+  GRAMMAR_LOAD_FAILED: "GRAMMAR_LOAD_FAILED"
+});
+var AppError = class _AppError extends Error {
+  /**
+   * Create an AppError instance.
+   * @param {string} code - Error code from ErrorCodes enum
+   * @param {string} message - Human-readable error message
+   * @param {Error} [cause] - Original error that caused this error
+   */
+  constructor(code, message, cause = null) {
+    super(message);
+    this.code = code;
+    this.name = "AppError";
+    this.cause = cause;
+    this.timestamp = (/* @__PURE__ */ new Date()).toISOString();
+    if (Error.captureStackTrace) {
+      Error.captureStackTrace(this, _AppError);
     }
   }
-  if (process.env.SMART_CODING_MAX_FILE_SIZE !== void 0) {
-    const value = parseInt(process.env.SMART_CODING_MAX_FILE_SIZE, 10);
-    if (!isNaN(value) && value > 0) {
-      config.maxFileSize = value;
-    } else {
-      configLog.info(`Invalid SMART_CODING_MAX_FILE_SIZE: ${process.env.SMART_CODING_MAX_FILE_SIZE}, using default`);
-    }
+  /**
+   * Convert error to a plain object for logging/serialization.
+   * @returns {Object} Plain object representation
+   */
+  toJSON() {
+    return {
+      name: this.name,
+      code: this.code,
+      message: this.message,
+      timestamp: this.timestamp,
+      cause: this.cause ? {
+        name: this.cause.name,
+        message: this.cause.message
+      } : null,
+      stack: this.stack
+    };
   }
-  if (process.env.SMART_CODING_MAX_RESULTS !== void 0) {
-    const value = parseInt(process.env.SMART_CODING_MAX_RESULTS, 10);
-    if (!isNaN(value) && value > 0 && value <= 100) {
-      config.maxResults = value;
-    } else {
-      configLog.info(`Invalid SMART_CODING_MAX_RESULTS: ${process.env.SMART_CODING_MAX_RESULTS}, using default`);
-    }
+  /**
+   * Create a user-friendly error message.
+   * @returns {string} Formatted error message
+   */
+  toUserMessage() {
+    return `[${this.code}] ${this.message}`;
   }
-  if (process.env.SMART_CODING_SMART_INDEXING !== void 0) {
-    const value = process.env.SMART_CODING_SMART_INDEXING;
-    if (value === "true" || value === "false") {
-      config.smartIndexing = value === "true";
-    }
+};
+function wrapError(error, code, message = null) {
+  if (error instanceof AppError) {
+    return error;
   }
-  if (process.env.SMART_CODING_WATCH_FILES !== void 0) {
-    const value = process.env.SMART_CODING_WATCH_FILES;
-    if (value === "true" || value === "false") {
-      config.watchFiles = value === "true";
-    }
-  }
-  if (process.env.SMART_CODING_SEMANTIC_WEIGHT !== void 0) {
-    const value = parseFloat(process.env.SMART_CODING_SEMANTIC_WEIGHT);
-    if (!isNaN(value) && value >= 0 && value <= 1) {
-      config.semanticWeight = value;
-    } else {
-      configLog.info(`Invalid SMART_CODING_SEMANTIC_WEIGHT: ${process.env.SMART_CODING_SEMANTIC_WEIGHT}, using default (must be 0-1)`);
-    }
-  }
-  if (process.env.SMART_CODING_EXACT_MATCH_BOOST !== void 0) {
-    const value = parseFloat(process.env.SMART_CODING_EXACT_MATCH_BOOST);
-    if (!isNaN(value) && value >= 0) {
-      config.exactMatchBoost = value;
-    } else {
-      configLog.info(`Invalid SMART_CODING_EXACT_MATCH_BOOST: ${process.env.SMART_CODING_EXACT_MATCH_BOOST}, using default`);
-    }
-  }
-  if (process.env.SMART_CODING_EMBEDDING_MODEL !== void 0) {
-    const value = process.env.SMART_CODING_EMBEDDING_MODEL.trim();
-    if (value.length > 0) {
-      config.embeddingModel = value;
-      configLog.info(`Using custom embedding model: ${value}`);
-    }
-  }
-  if (process.env.SMART_CODING_WORKER_THREADS !== void 0) {
-    const value = process.env.SMART_CODING_WORKER_THREADS.trim().toLowerCase();
-    if (value === "auto") {
-      config.workerThreads = "auto";
-    } else {
-      const numValue = parseInt(value, 10);
-      if (!isNaN(numValue) && numValue >= 1 && numValue <= 32) {
-        config.workerThreads = numValue;
-      } else {
-        configLog.info(`Invalid SMART_CODING_WORKER_THREADS: ${value}, using default (must be 'auto' or 1-32)`);
-      }
-    }
-  }
-  return Object.freeze(config);
+  const errorMessage = message || (error instanceof Error ? error.message : String(error));
+  const cause = error instanceof Error ? error : null;
+  return new AppError(code, errorMessage, cause);
 }
 
 // src/embedding/detector.js
@@ -1020,380 +1053,34 @@ async function isDmlAvailable() {
 async function detectBestDevice() {
   if (await isDmlAvailable()) {
     gpuLog.info("DirectML detected - using Windows GPU acceleration");
-    return "dml";
+    return DeviceType.GPU;
   }
   gpuLog.info("Using CPU");
-  return "cpu";
+  return DeviceType.CPU;
 }
 function validateDevice(device) {
-  const validDevices = ["auto", "dml", "cpu"];
+  const validDevices = [DeviceType.AUTO, DeviceType.GPU, DeviceType.CPU];
   const normalized = String(device).toLowerCase().trim();
   if (normalized === "webgpu" || normalized === "cuda") {
     gpuLog.warn(`"${normalized}" not supported in Node.js, using "dml" for Windows GPU`);
-    return "dml";
+    return DeviceType.GPU;
   }
   if (validDevices.includes(normalized)) {
     return normalized;
   }
   gpuLog.warn(`Invalid device "${device}", falling back to "auto"`);
-  return "auto";
+  return DeviceType.AUTO;
 }
 async function resolveDevice(configuredDevice) {
   const device = validateDevice(configuredDevice);
-  if (device === "auto") {
+  if (device === DeviceType.AUTO) {
     return await detectBestDevice();
   }
   return device;
 }
 function isWorkerCompatible(device) {
-  return device === "cpu";
+  return device === DeviceType.CPU;
 }
-
-// src/embedding/cpu-processor.js
-import os from "os";
-
-// src/utils/vector-math.js
-var log = createLogger("VectorMath");
-var simsimd = null;
-var simdAvailable = false;
-function ensureFloat32Array(vec) {
-  if (vec instanceof Float32Array) return vec;
-  return new Float32Array(vec);
-}
-function cosineSimilarity(a, b) {
-  if (simdAvailable && simsimd) {
-    const arrA = ensureFloat32Array(a);
-    const arrB = ensureFloat32Array(b);
-    const distance = simsimd.cosine(arrA, arrB);
-    return 1 - distance;
-  }
-  const len = a.length;
-  let dot = 0, normA = 0, normB = 0;
-  const len4 = len - len % 4;
-  let i = 0;
-  for (; i < len4; i += 4) {
-    const a0 = a[i], a1 = a[i + 1], a2 = a[i + 2], a3 = a[i + 3];
-    const b0 = b[i], b1 = b[i + 1], b2 = b[i + 2], b3 = b[i + 3];
-    dot += a0 * b0 + a1 * b1 + a2 * b2 + a3 * b3;
-    normA += a0 * a0 + a1 * a1 + a2 * a2 + a3 * a3;
-    normB += b0 * b0 + b1 * b1 + b2 * b2 + b3 * b3;
-  }
-  for (; i < len; i++) {
-    dot += a[i] * b[i];
-    normA += a[i] * a[i];
-    normB += b[i] * b[i];
-  }
-  const denom = Math.sqrt(normA) * Math.sqrt(normB);
-  return denom > 0 ? dot / denom : 0;
-}
-function computeVectorNorm(vector) {
-  let sum = 0;
-  const len = vector.length;
-  const len4 = len - len % 4;
-  let i = 0;
-  for (; i < len4; i += 4) {
-    const v0 = vector[i], v1 = vector[i + 1], v2 = vector[i + 2], v3 = vector[i + 3];
-    sum += v0 * v0 + v1 * v1 + v2 * v2 + v3 * v3;
-  }
-  for (; i < len; i++) {
-    sum += vector[i] * vector[i];
-  }
-  return Math.sqrt(sum);
-}
-function cosineSimilarityWithNorm(a, b, normA, normB) {
-  const len = a.length;
-  let dot = 0;
-  const len4 = len - len % 4;
-  let i = 0;
-  for (; i < len4; i += 4) {
-    dot += a[i] * b[i] + a[i + 1] * b[i + 1] + a[i + 2] * b[i + 2] + a[i + 3] * b[i + 3];
-  }
-  for (; i < len; i++) {
-    dot += a[i] * b[i];
-  }
-  return dot / (normA * normB);
-}
-
-// src/embedding/processor.js
-var EmbeddingProcessor = class _EmbeddingProcessor {
-  constructor(config3) {
-    if (new.target === _EmbeddingProcessor) {
-      throw new Error("EmbeddingProcessor is abstract and cannot be instantiated directly");
-    }
-    this.config = null;
-    this.embedder = null;
-    this.initialized = false;
-    this.config = config3;
-  }
-  // ============ Template Method: Initialize ============
-  /**
-   * Initialize the embedding model (Template Method)
-   * Calls subclass hooks for device-specific configuration
-   * @returns {Promise<void>}
-   */
-  async initialize() {
-    const { pipeline: pipeline2, env } = await import("@huggingface/transformers");
-    env.logLevel = "error";
-    this.configureEnvironment(env);
-    const pipelineOptions = await this.getPipelineOptions();
-    this.embedder = await pipeline2(
-      "feature-extraction",
-      this.config.embeddingModel,
-      pipelineOptions
-    );
-    this.initialized = true;
-    embeddingLog.info(`[${this.getProcessorName()}] Initialized: ${this.getDescription()}`);
-  }
-  // ============ Shared Implementations ============
-  /**
-   * Embed a single text (shared implementation)
-   * @param {string} text
-   * @returns {Promise<{vector: Float32Array, norm: number}>}
-   */
-  async embedSingle(text) {
-    if (!this.initialized) throw new Error("Processor not initialized");
-    const output = await this.embedder(text, { pooling: "mean", normalize: true });
-    let vector = new Float32Array(output.data);
-    if (this.config.embeddingDimension) {
-      vector = this.truncateEmbedding(vector, this.config.embeddingDimension);
-    }
-    const norm = this.computeNorm(vector);
-    return { vector, norm };
-  }
-  /**
-   * Warm up the model (wrapper with guard check)
-   * Delegates to subclass performWarmup() for device-specific strategy
-   * @returns {Promise<void>}
-   */
-  async warmup() {
-    if (!this.initialized) throw new Error("Processor not initialized");
-    await this.performWarmup();
-  }
-  /**
-   * Clean up resources (shared implementation)
-   * @returns {Promise<void>}
-   */
-  async dispose() {
-    if (this.embedder?.dispose) {
-      try {
-        await this.embedder.dispose();
-      } catch {
-      }
-    }
-    this.embedder = null;
-    this.initialized = false;
-    embeddingLog.info(`[${this.getProcessorName()}] Disposed`);
-  }
-  // ============ Helper Methods ============
-  /**
-   * Build a success result object for processChunks
-   * @param {object} chunk - Original chunk with file, startLine, endLine, text
-   * @param {Float32Array} vector - Embedding vector
-   * @param {number} norm - Pre-computed L2 norm
-   * @returns {object} Result object
-   */
-  buildSuccessResult(chunk, vector, norm) {
-    return {
-      file: chunk.file,
-      startLine: chunk.startLine,
-      endLine: chunk.endLine,
-      content: chunk.text,
-      vector,
-      norm,
-      success: true
-    };
-  }
-  /**
-   * Build an error result object for processChunks
-   * @param {object} chunk - Original chunk with file, startLine, endLine
-   * @param {Error} error - The error that occurred
-   * @returns {object} Result object
-   */
-  buildErrorResult(chunk, error) {
-    return {
-      file: chunk.file,
-      startLine: chunk.startLine,
-      endLine: chunk.endLine,
-      error: error.message,
-      success: false
-    };
-  }
-  /**
-   * Compute L2 norm of a vector (delegates to shared utils)
-   * @param {Float32Array} vector
-   * @returns {number}
-   */
-  computeNorm(vector) {
-    return computeVectorNorm(vector);
-  }
-  /**
-   * Truncate embedding to target dimension with re-normalization
-   * Required for Matryoshka embeddings to maintain quality
-   * 
-   * @param {Float32Array} vector - Full embedding vector
-   * @param {number} targetDim - Target dimension (must be <= vector.length)
-   * @returns {Float32Array} Truncated and normalized vector
-   */
-  truncateEmbedding(vector, targetDim) {
-    if (!targetDim || targetDim >= vector.length) {
-      return vector;
-    }
-    const truncated = vector.slice(0, targetDim);
-    let norm = 0;
-    for (let i = 0; i < truncated.length; i++) {
-      norm += truncated[i] * truncated[i];
-    }
-    norm = Math.sqrt(norm);
-    if (norm > 0) {
-      for (let i = 0; i < truncated.length; i++) {
-        truncated[i] /= norm;
-      }
-    }
-    return truncated;
-  }
-  // ============ Abstract Methods (must be implemented by subclasses) ============
-  /**
-   * Embed multiple texts
-   * @param {string[]} texts
-   * @returns {Promise<Array<{vector: Float32Array, norm: number}>>}
-   */
-  async embedBatch(texts) {
-    throw new Error("Method embedBatch() must be implemented");
-  }
-  /**
-   * Process chunks with optimal strategy for this processor
-   * @param {Array<{text: string, file: string, startLine: number, endLine: number}>} chunks
-   * @returns {Promise<Array<{file, startLine, endLine, content, vector, norm, success, error?}>>}
-   */
-  async processChunks(chunks) {
-    throw new Error("Method processChunks() must be implemented");
-  }
-  /**
-   * Whether this processor benefits from batching
-   * @returns {boolean}
-   */
-  supportsBatching() {
-    return false;
-  }
-  /**
-   * Get device description for logging
-   * @returns {string}
-   */
-  getDescription() {
-    return "Unknown processor";
-  }
-  /**
-   * Get processor name for log prefixes
-   * @returns {string}
-   */
-  getProcessorName() {
-    return "Processor";
-  }
-  /**
-   * Get the raw embedder function (for compatibility with existing code)
-   * @returns {Function}
-   */
-  getEmbedder() {
-    return this.embedder;
-  }
-  // ============ Protected Hooks (override in subclasses) ============
-  /**
-   * Configure environment before pipeline creation
-   * Override to set device-specific env options (e.g., ONNX threads, ORT_LOGGING_LEVEL)
-   * @param {object} env - The transformers environment object
-   */
-  configureEnvironment(env) {
-  }
-  /**
-   * Get pipeline options for this device
-   * Override to return device-specific options (e.g., device, dtype)
-   * @returns {object} Options to pass to pipeline()
-   */
-  getPipelineOptions() {
-    return {};
-  }
-  /**
-   * Perform device-specific warmup strategy
-   * Override to implement warmup (single call for CPU, batched for GPU)
-   * @returns {Promise<void>}
-   */
-  async performWarmup() {
-    await this.embedSingle("warmup");
-  }
-};
-
-// src/embedding/cpu-processor.js
-var CpuEmbeddingProcessor = class extends EmbeddingProcessor {
-  constructor(config3) {
-    super(config3);
-    this.resolvedThreads = null;
-    this.resolvedThreads = 0;
-  }
-  // ============ Protected Hooks ============
-  /**
-   * Configure ONNX threading for CPU
-   */
-  configureEnvironment(env) {
-    const numThreads = this.config.numThreads || 0;
-    this.resolvedThreads = numThreads === 0 ? os.cpus().length : numThreads;
-    if (env.backends?.onnx?.wasm) {
-      env.backends.onnx.wasm.numThreads = this.resolvedThreads;
-    }
-  }
-  /**
-   * CPU uses default pipeline options (no device specification)
-   * Pass dtype from config if specified to avoid TJS warnings
-   */
-  getPipelineOptions() {
-    const options = {};
-    if (this.config.dtype) {
-      options.dtype = this.config.dtype;
-    }
-    return options;
-  }
-  /**
-   * CPU warmup: single call is sufficient
-   */
-  async performWarmup() {
-    await this.embedSingle("warmup");
-  }
-  // ============ CPU-Specific Implementations ============
-  /**
-   * CPU batch embedding: no true batching benefit, loop sequentially
-   */
-  async embedBatch(texts) {
-    const results = [];
-    for (const text of texts) {
-      results.push(await this.embedSingle(text));
-    }
-    return results;
-  }
-  /**
-   * Process chunks sequentially (optimal for CPU)
-   */
-  async processChunks(chunks) {
-    const results = [];
-    for (const chunk of chunks) {
-      try {
-        const { vector, norm } = await this.embedSingle(chunk.text);
-        results.push(this.buildSuccessResult(chunk, vector, norm));
-      } catch (error) {
-        results.push(this.buildErrorResult(chunk, error));
-      }
-    }
-    return results;
-  }
-  // ============ Metadata ============
-  supportsBatching() {
-    return false;
-  }
-  getProcessorName() {
-    return "CPU Processor";
-  }
-  getDescription() {
-    return `ONNX WASM (${this.resolvedThreads} threads)`;
-  }
-};
 
 // src/utils/async-queue.js
 var AsyncBatchQueue = class {
@@ -1529,6 +1216,74 @@ var AsyncBatchQueue = class {
 // src/embedding/gpu-processor.js
 import path3 from "path";
 import fs3 from "fs/promises";
+var CircuitBreaker = class {
+  constructor(options = {}) {
+    this.failureThreshold = options.threshold || 3;
+    this.resetTimeout = options.resetTimeout || 6e4;
+    this.halfOpenMaxAttempts = options.halfOpenAttempts || 1;
+    this.failures = 0;
+    this.successes = 0;
+    this.state = "CLOSED";
+    this.lastFailureTime = null;
+    this.halfOpenAttempts = 0;
+  }
+  async execute(operation, fallback) {
+    if (this.state === "OPEN") {
+      if (Date.now() - this.lastFailureTime > this.resetTimeout) {
+        this.state = "HALF_OPEN";
+        this.halfOpenAttempts = 0;
+        gpuLog.info("Circuit breaker: HALF_OPEN (attempting recovery)");
+      } else {
+        return fallback();
+      }
+    }
+    try {
+      const result = await operation();
+      this._recordSuccess();
+      return result;
+    } catch (err) {
+      this._recordFailure(err);
+      return fallback();
+    }
+  }
+  _recordSuccess() {
+    if (this.state === "HALF_OPEN") {
+      this.successes++;
+      if (this.successes >= this.halfOpenMaxAttempts) {
+        this.state = "CLOSED";
+        this.failures = 0;
+        this.successes = 0;
+        gpuLog.info("Circuit breaker: CLOSED (recovered)");
+      }
+    } else {
+      this.failures = Math.max(0, this.failures - 1);
+    }
+  }
+  _recordFailure(err) {
+    this.failures++;
+    this.lastFailureTime = Date.now();
+    if (this.state === "HALF_OPEN") {
+      this.state = "OPEN";
+      gpuLog.warn("Circuit breaker: OPEN (recovery failed)");
+    } else if (this.failures >= this.failureThreshold) {
+      this.state = "OPEN";
+      gpuLog.warn(`Circuit breaker: OPEN after ${this.failures} failures - ${err.message}`);
+    }
+  }
+  getState() {
+    return {
+      state: this.state,
+      failures: this.failures,
+      lastFailureTime: this.lastFailureTime
+    };
+  }
+  reset() {
+    this.state = "CLOSED";
+    this.failures = 0;
+    this.successes = 0;
+    this.lastFailureTime = null;
+  }
+};
 var GpuEmbeddingProcessor = class extends EmbeddingProcessor {
   constructor(config3) {
     super(config3);
@@ -1537,12 +1292,42 @@ var GpuEmbeddingProcessor = class extends EmbeddingProcessor {
     this.dtype = null;
     this.batchSize = null;
     this.batchConcurrency = null;
-    this.device = config3.device || "dml";
+    this.device = config3.device || DeviceType.GPU;
     this.deviceId = config3.gpuId ?? 0;
-    this.dtype = config3.dtype || (this.device === "dml" ? "fp16" : "fp32");
+    this.dtype = config3.dtype || (this.device === DeviceType.GPU ? "fp16" : "fp32");
     this.batchSize = config3.embeddingBatchSize || 32;
     this.batchConcurrency = config3.batchConcurrency || 3;
     this._cacheDirectoryPromise = null;
+    this.circuitBreaker = new CircuitBreaker({
+      threshold: config3.gpuFailureThreshold || 3,
+      resetTimeout: config3.gpuResetTimeout || 6e4
+    });
+    this.cpuFallback = null;
+    this._cpuPrewarmPromise = null;
+  }
+  // ============ Initialization Override ============
+  /**
+   * Initialize the GPU processor with CPU pre-warming
+   * Starts CPU module loading in background to reduce fallback latency
+   * @returns {Promise<void>}
+   */
+  async initialize() {
+    this._cpuPrewarmPromise = this._prewarmCpuFallback();
+    await super.initialize();
+  }
+  /**
+   * Pre-warm CPU fallback module in background
+   * Imports the CPU processor module to warm module cache and WASM compile
+   * Best-effort only - errors are silently ignored
+   * @private
+   * @returns {Promise<void>}
+   */
+  async _prewarmCpuFallback() {
+    try {
+      await import("./cpu-processor-WDHVJR2Z.js");
+      gpuLog.debug("CPU fallback module pre-warmed");
+    } catch {
+    }
   }
   /**
    * Sanitize model name for filesystem safety.
@@ -1696,12 +1481,12 @@ var GpuEmbeddingProcessor = class extends EmbeddingProcessor {
     const embedDim = output.dims[1];
     const targetDim = this.config.embeddingDimension;
     const results = [];
+    const useTruncation = targetDim && targetDim < embedDim;
+    const copyDim = useTruncation ? targetDim : embedDim;
     for (let i = 0; i < texts.length; i++) {
-      const start = i * embedDim;
-      let vector = new Float32Array(output.data.slice(start, start + embedDim));
-      if (targetDim && targetDim < embedDim) {
-        vector = this.truncateEmbedding(vector, targetDim);
-      }
+      const srcStart = i * embedDim;
+      const vector = new Float32Array(copyDim);
+      vector.set(output.data.subarray(srcStart, srcStart + copyDim));
       const norm = this.computeNorm(vector);
       results.push({ vector, norm });
     }
@@ -1735,7 +1520,7 @@ var GpuEmbeddingProcessor = class extends EmbeddingProcessor {
     return results;
   }
   /**
-   * Process a single batch - hot path without try-catch
+   * Process a single batch - hot path without try-catch 
    * @private
    */
   async _processSingleBatchCore(batch, texts) {
@@ -1764,16 +1549,48 @@ var GpuEmbeddingProcessor = class extends EmbeddingProcessor {
     return results;
   }
   /**
-   * Process a single batch with fallback for failed batches 
+   * Process a single batch with circuit breaker protection
+   * Falls back to CPU when GPU fails repeatedly
    * @private
    */
   async _processSingleBatch(batch, batchNum, totalBatches) {
+    return this.circuitBreaker.execute(
+      () => this._gpuProcessBatch(batch, batchNum, totalBatches),
+      () => this._cpuFallbackBatch(batch, batchNum, totalBatches)
+    );
+  }
+  /**
+   * GPU batch processing - called by circuit breaker
+   * @private
+   */
+  async _gpuProcessBatch(batch, batchNum, totalBatches) {
     const texts = batch.map((c) => c.text);
     try {
       return await this._processSingleBatchCore(batch, texts);
     } catch (batchError) {
       return await this._processSingleBatchFallback(batch, batchNum, totalBatches, batchError);
     }
+  }
+  /**
+   * CPU fallback batch processing - lazy initializes CPU processor
+   * @private
+   */
+  async _cpuFallbackBatch(batch, batchNum, totalBatches) {
+    if (!this.cpuFallback) {
+      const { CpuEmbeddingProcessor: CpuEmbeddingProcessor2 } = await import("./cpu-processor-WDHVJR2Z.js");
+      this.cpuFallback = new CpuEmbeddingProcessor2(this.config);
+      await this.cpuFallback.initializeModel();
+      gpuLog.info("CPU fallback processor initialized");
+    }
+    gpuLog.debug(`Batch ${batchNum}/${totalBatches}: using CPU fallback`);
+    return this.cpuFallback._processSingleBatch(batch, batchNum, totalBatches);
+  }
+  /**
+   * Get current circuit breaker state for monitoring
+   * @returns {{ state: string, failures: number, lastFailureTime: number|null }}
+   */
+  getCircuitState() {
+    return this.circuitBreaker.getState();
   }
   // ============ Metadata ============
   supportsBatching() {
@@ -1789,11 +1606,11 @@ var GpuEmbeddingProcessor = class extends EmbeddingProcessor {
 
 // src/embedding/index.js
 async function createProcessor(config3) {
-  const device = await resolveDevice(config3.device || "auto");
+  const device = await resolveDevice(config3.device || DeviceType.AUTO);
   const resolvedConfig = { ...config3, device };
-  embeddingLog.info(`Creating ${device === "cpu" ? "CPU" : "GPU"} processor...`);
+  embeddingLog.info(`Creating ${device === DeviceType.CPU ? "CPU" : "GPU"} processor...`);
   let processor2;
-  if (device === "cpu") {
+  if (device === DeviceType.CPU) {
     processor2 = new CpuEmbeddingProcessor(resolvedConfig);
   } else {
     processor2 = new GpuEmbeddingProcessor(resolvedConfig);
@@ -2031,15 +1848,25 @@ var WalManager = class {
 
 // src/core/cache-serializer.js
 import fs5 from "fs/promises";
+import { createWriteStream } from "fs";
 import path4 from "path";
 import { encode as encode2, decode as decode2 } from "@msgpack/msgpack";
+var STREAMING_THRESHOLD = 1e4;
+var CHUNK_SIZE = 1e3;
+var YIELD_INTERVAL = 1e4;
+var DANGEROUS_PATH_PATTERNS = [
+  /[\x00-\x1f]/
+  // Control characters (null bytes, etc.)
+];
 var CacheSerializer = class {
   /**
    * Creates a new CacheSerializer instance.
    * @param {string} cacheDirectory - Path to the cache directory
+   * @param {string} projectRoot - Absolute path to the project root (for path validation)
    */
-  constructor(cacheDirectory) {
+  constructor(cacheDirectory, projectRoot = null) {
     this.cacheDirectory = cacheDirectory;
+    this.projectRoot = projectRoot;
     this.msgpackFile = path4.join(cacheDirectory, "embeddings.msgpack");
     this.jsonFile = path4.join(cacheDirectory, "embeddings.json");
     this.hashFile = path4.join(cacheDirectory, "file-hashes.json");
@@ -2052,60 +1879,241 @@ var CacheSerializer = class {
    * @returns {Promise<{vectors: object[], usedFormat: string|null}>} Loaded vectors and format used
    */
   async loadVectorStore(allowedExtensions) {
-    let rawVectorStore = null;
-    let usedFormat = null;
-    try {
-      const msgpackData = await fs5.readFile(this.msgpackFile);
-      rawVectorStore = decode2(msgpackData);
-      usedFormat = "msgpack";
-    } catch (msgpackErr) {
-      if (msgpackErr.code !== "ENOENT") {
-        cacheLog.warn(`Failed to read msgpack cache: ${msgpackErr.message}`);
-      }
-      try {
-        const jsonData = await fs5.readFile(this.jsonFile, "utf-8");
-        rawVectorStore = JSON.parse(jsonData);
-        usedFormat = "json";
-      } catch (jsonErr) {
-        if (jsonErr.code !== "ENOENT") {
-          cacheLog.warn(`Failed to read json cache: ${jsonErr.message}`);
-        }
-      }
-    }
-    if (!rawVectorStore) {
+    const cacheData = await this._readCacheFile();
+    if (!cacheData) {
       return { vectors: [], usedFormat: null };
     }
-    const vectors = rawVectorStore.filter((chunk) => {
+    const rawVectors = this._parseRawVectors(cacheData.data);
+    if (!rawVectors) {
+      this._log("warn", "Invalid cache data format");
+      return { vectors: [], usedFormat: null };
+    }
+    const vectors = this._filterAndTransform(rawVectors, allowedExtensions);
+    return { vectors, usedFormat: cacheData.format };
+  }
+  /**
+   * Read cache file from disk.
+   * Tries MessagePack first, falls back to JSON for backward compatibility.
+   * @returns {Promise<{data: any, format: string}|null>} Cache data and format, or null if not found
+   * @private
+   */
+  async _readCacheFile() {
+    try {
+      const msgpackData = await fs5.readFile(this.msgpackFile);
+      return { data: decode2(msgpackData), format: "msgpack" };
+    } catch (msgpackErr) {
+      if (msgpackErr.code !== "ENOENT") {
+        this._log("warn", `Failed to read msgpack cache: ${msgpackErr.message}`);
+      }
+    }
+    try {
+      const jsonData = await fs5.readFile(this.jsonFile, "utf-8");
+      return { data: JSON.parse(jsonData), format: "json" };
+    } catch (jsonErr) {
+      if (jsonErr.code !== "ENOENT") {
+        this._log("warn", `Failed to read json cache: ${jsonErr.message}`);
+      }
+    }
+    return null;
+  }
+  /**
+   * Parse and validate raw vector data from cache.
+   * @param {any} data - Raw data from cache file
+   * @returns {array|null} Array of raw vector objects, or null if invalid
+   * @private
+   */
+  _parseRawVectors(data) {
+    if (!Array.isArray(data)) {
+      return null;
+    }
+    return data;
+  }
+  /**
+   * Validate that a file path is safe (no path traversal).
+   * Security: Prevents CWE-22 (Path Traversal)
+   * 
+   * Validation rules:
+   * 1. Path must not contain control characters (null bytes, etc.)
+   * 2. If projectRoot is set, path must be within projectRoot
+   * 3. Relative paths must not traverse upward (..)
+   * 
+   * @param {string} filePath - File path to validate
+   * @returns {boolean} True if path is safe, false otherwise
+   * @private
+   */
+  _isPathSafe(filePath) {
+    if (!filePath || typeof filePath !== "string") {
+      return false;
+    }
+    for (const pattern of DANGEROUS_PATH_PATTERNS) {
+      if (pattern.test(filePath)) {
+        this._log("warn", `Security: Rejected path with control characters: ${filePath.slice(0, 50)}...`);
+        return false;
+      }
+    }
+    if (this.projectRoot) {
+      const normalizedFile = path4.normalize(filePath);
+      const normalizedRoot = path4.normalize(this.projectRoot);
+      const relativePath = path4.relative(normalizedRoot, normalizedFile);
+      const isAbsolute = path4.isAbsolute(relativePath);
+      const traversesUp = relativePath.startsWith("..") || relativePath.startsWith(".." + path4.sep);
+      if (isAbsolute || traversesUp) {
+        this._log("warn", `Security: Rejected path outside project: ${filePath.slice(0, 50)}...`);
+        return false;
+      }
+    } else {
+      if (/\.\.[\\\/]/.test(filePath) || filePath === "..") {
+        this._log("warn", `Security: Rejected path with traversal: ${filePath.slice(0, 50)}...`);
+        return false;
+      }
+    }
+    return true;
+  }
+  /**
+   * Filter by extension and transform to final format.
+   * Security: Validates file paths to prevent path traversal attacks
+   * @param {array} rawVectors - Raw vector objects from cache
+   * @param {string[]} allowedExtensions - List of allowed file extensions
+   * @returns {array} Final vector store array with Float32Array vectors and norms
+   * @private
+   */
+  _filterAndTransform(rawVectors, allowedExtensions) {
+    const filtered = rawVectors.filter((chunk) => {
+      if (!this._isPathSafe(chunk.file)) {
+        return false;
+      }
       const ext = path4.extname(chunk.file);
       return allowedExtensions.includes(ext);
-    }).map((chunk) => {
+    });
+    const vectors = filtered.map((chunk) => {
       const vector = chunk.vector instanceof Float32Array ? chunk.vector : new Float32Array(chunk.vector);
       return {
         ...chunk,
         vector,
-        // Recompute norm if missing (old cache compatibility)
         norm: chunk.norm ?? computeVectorNorm(vector)
       };
     });
-    const filtered = rawVectorStore.length - vectors.length;
-    if (filtered > 0) {
-      cacheLog.info(`Filtered ${filtered} outdated cache entries`);
+    const filteredCount = rawVectors.length - vectors.length;
+    if (filteredCount > 0) {
+      this._log("info", `Filtered ${filteredCount} outdated cache entries`);
     }
-    return { vectors, usedFormat };
+    return vectors;
+  }
+  /**
+   * Internal logging helper for consistent log formatting.
+   * @param {'info'|'warn'|'error'} level - Log level
+   * @param {string} message - Log message
+   * @private
+   */
+  _log(level, message) {
+    cacheLog[level](message);
   }
   /**
    * Saves the vector store to disk in MessagePack format.
+   * Uses streaming writes for large caches to reduce memory pressure.
    * 
    * @param {object[]} vectors - Array of vector store entries
    * @returns {Promise<void>}
    */
   async saveVectorStore(vectors) {
     await fs5.mkdir(this.cacheDirectory, { recursive: true });
-    const msgpackBuffer = encode2(vectors);
-    await fs5.writeFile(this.msgpackFile, msgpackBuffer);
+    if (vectors.length <= STREAMING_THRESHOLD) {
+      const msgpackBuffer = encode2(vectors);
+      await fs5.writeFile(this.msgpackFile, msgpackBuffer);
+      return;
+    }
+    this._log("info", `Streaming write for ${vectors.length} vectors`);
+    await this._streamingWriteVectorStore(vectors);
+  }
+  /**
+   * Performs streaming write of vector store in chunks.
+   * Writes vectors in batches to avoid holding entire encoded buffer in memory.
+   * 
+   * Format: Single msgpack-encoded array (backward compatible)
+   * We build the array incrementally by writing:
+   * 1. Array header with total count
+   * 2. Each vector encoded individually
+   * 
+   * @param {object[]} vectors - Array of vector store entries
+   * @returns {Promise<void>}
+   * @private
+   */
+  async _streamingWriteVectorStore(vectors) {
+    const tempFile = this.msgpackFile + ".tmp";
+    return new Promise((resolve, reject) => {
+      const stream = createWriteStream(tempFile);
+      let error = null;
+      stream.on("error", (err) => {
+        error = err;
+        reject(err);
+      });
+      stream.on("finish", async () => {
+        if (error) return;
+        try {
+          await fs5.rename(tempFile, this.msgpackFile);
+          resolve();
+        } catch (err) {
+          reject(err);
+        }
+      });
+      this._writeVectorChunks(stream, vectors).then(() => stream.end()).catch((err) => {
+        error = err;
+        stream.destroy(err);
+        reject(err);
+      });
+    });
+  }
+  /**
+   * Writes vector chunks to stream with periodic yielding.
+   * Uses msgpack array header format for backward compatibility.
+   * 
+   * @param {WriteStream} stream - Writable stream
+   * @param {object[]} vectors - Vectors to write
+   * @returns {Promise<void>}
+   * @private
+   */
+  async _writeVectorChunks(stream, vectors) {
+    const totalCount = vectors.length;
+    const header = this._createMsgpackArrayHeader(totalCount);
+    stream.write(header);
+    for (let i = 0; i < totalCount; i += CHUNK_SIZE) {
+      const end = Math.min(i + CHUNK_SIZE, totalCount);
+      for (let j = i; j < end; j++) {
+        const encoded = encode2(vectors[j]);
+        const canContinue = stream.write(encoded);
+        if (!canContinue) {
+          await new Promise((resolve) => stream.once("drain", resolve));
+        }
+      }
+      if (i > 0 && i % YIELD_INTERVAL === 0) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+  }
+  /**
+   * Creates a msgpack array header for the given count.
+   * @param {number} count - Number of elements in array
+   * @returns {Buffer} Msgpack array header bytes
+   * @private
+   */
+  _createMsgpackArrayHeader(count) {
+    if (count <= 15) {
+      return Buffer.from([144 | count]);
+    } else if (count <= 65535) {
+      const buf = Buffer.alloc(3);
+      buf[0] = 220;
+      buf.writeUInt16BE(count, 1);
+      return buf;
+    } else {
+      const buf = Buffer.alloc(5);
+      buf[0] = 221;
+      buf.writeUInt32BE(count, 1);
+      return buf;
+    }
   }
   /**
    * Loads file hashes from disk.
+   * Security: Validates file paths to prevent path traversal
    * 
    * @param {string[]} allowedExtensions - List of allowed file extensions
    * @returns {Promise<Map<string, string>>} Map of file path to hash
@@ -2116,6 +2124,9 @@ var CacheSerializer = class {
       const hashData = await fs5.readFile(this.hashFile, "utf-8");
       const rawHashes = new Map(Object.entries(JSON.parse(hashData)));
       for (const [file, hash] of rawHashes) {
+        if (!this._isPathSafe(file)) {
+          continue;
+        }
         const ext = path4.extname(file);
         if (allowedExtensions.includes(ext)) {
           hashes.set(file, hash);
@@ -2151,10 +2162,12 @@ var CacheSerializer = class {
 
 // src/core/vector-store.js
 var VectorStore = class {
-  constructor() {
+  constructor(options = {}) {
     this.vectors = [];
     this.fileIndex = /* @__PURE__ */ new Map();
     this.needsCompaction = false;
+    this.maxVectors = options.maxVectors || DEFAULT_MAX_VECTORS;
+    this.evictionRatio = options.evictionRatio || DEFAULT_EVICTION_RATIO;
   }
   /**
    * Gets the number of vectors in the store.
@@ -2182,16 +2195,44 @@ var VectorStore = class {
   }
   /**
    * Adds a chunk to the store and updates the file index.
+   * Triggers eviction if at capacity.
    * 
    * @param {object} chunk - Chunk object with file, vector, and metadata
    */
   add(chunk) {
+    if (this.vectors.length >= this.maxVectors) {
+      this._evictOldest();
+    }
     const idx = this.vectors.length;
     this.vectors.push(chunk);
     if (!this.fileIndex.has(chunk.file)) {
       this.fileIndex.set(chunk.file, /* @__PURE__ */ new Set());
     }
     this.fileIndex.get(chunk.file).add(idx);
+  }
+  /**
+   * Evicts oldest vectors using FIFO strategy when at capacity.
+   * Marks vectors as null to preserve index stability.
+   * @private
+   */
+  _evictOldest() {
+    const evictCount = Math.ceil(this.maxVectors * this.evictionRatio);
+    let evicted = 0;
+    for (let i = 0; i < this.vectors.length && evicted < evictCount; i++) {
+      const chunk = this.vectors[i];
+      if (chunk === null) continue;
+      const indices = this.fileIndex.get(chunk.file);
+      if (indices) {
+        indices.delete(i);
+        if (indices.size === 0) {
+          this.fileIndex.delete(chunk.file);
+        }
+      }
+      this.vectors[i] = null;
+      evicted++;
+    }
+    this.needsCompaction = true;
+    cacheLog.info(`VectorStore: evicted ${evicted} oldest vectors (capacity: ${this.maxVectors})`);
   }
   /**
    * Adds a chunk directly without triggering WAL writes.
@@ -2276,6 +2317,35 @@ var VectorStore = class {
     this.needsCompaction = false;
   }
   /**
+   * Returns statistics about the vector store.
+   * 
+   * Provides insights into memory usage and vector storage efficiency,
+   * useful for monitoring and capacity planning.
+   * 
+   * @returns {{totalSlots: number, activeVectors: number, evictedSlots: number, maxVectors: number, utilizationPercent: number}} Stats object containing:
+   *   - `totalSlots`: Total array length including evicted (null) entries
+   *   - `activeVectors`: Count of non-null vectors currently stored
+   *   - `evictedSlots`: Number of slots marked as evicted (null)
+   *   - `maxVectors`: Maximum capacity before eviction triggers
+   *   - `utilizationPercent`: Percentage of capacity in use (0-100)
+   * 
+   * @example
+   * const store = new VectorStore({ maxVectors: 10000 });
+   * const stats = store.getStats();
+   * console.log(`Using ${stats.utilizationPercent}% of capacity`);
+   * // { totalSlots: 5000, activeVectors: 4800, evictedSlots: 200, maxVectors: 10000, utilizationPercent: 48 }
+   */
+  getStats() {
+    const activeCount = this.vectors.filter((v) => v !== null).length;
+    return {
+      totalSlots: this.vectors.length,
+      activeVectors: activeCount,
+      evictedSlots: this.vectors.length - activeCount,
+      maxVectors: this.maxVectors,
+      utilizationPercent: Math.round(activeCount / this.maxVectors * 100)
+    };
+  }
+  /**
    * Checks if a file exists in the store.
    * 
    * @param {string} file - File path to check
@@ -2314,7 +2384,7 @@ var EmbeddingsCache = class {
     this.vectorStore = new VectorStore();
     if (config3.enableCache && config3.cacheDirectory) {
       const walPath = path5.join(config3.cacheDirectory, "embeddings.wal");
-      this.serializer = new CacheSerializer(config3.cacheDirectory);
+      this.serializer = new CacheSerializer(config3.cacheDirectory, config3.searchDirectory);
       this.walManager = new WalManager(walPath, config3.cacheDirectory);
       this.walManager.onCompactionNeeded = () => this.compactLog();
     } else {
@@ -2514,7 +2584,7 @@ var EmbeddingsCache = class {
 
 // src/indexing/indexer.js
 import path11 from "path";
-import os3 from "os";
+import os2 from "os";
 
 // src/text/chunker.js
 import path7 from "path";
@@ -2702,7 +2772,7 @@ import path6 from "path";
 import fs7 from "fs";
 import { fileURLToPath } from "url";
 import { createRequire } from "module";
-var log2 = createLogger("TreeSitter");
+var log = createLogger("TreeSitter");
 var __dirname = path6.dirname(fileURLToPath(import.meta.url));
 var require2 = createRequire(import.meta.url);
 var MAX_CACHED_LANGUAGES = 20;
@@ -2739,7 +2809,7 @@ var TreeSitterPool = class {
     }
     if (oldest) {
       this.languages.delete(oldest);
-      log2.debug(`Evicted LRU grammar: ${oldest}`);
+      log.debug(`Evicted LRU grammar: ${oldest}`);
     }
   }
   /**
@@ -2780,23 +2850,23 @@ var TreeSitterPool = class {
     if (this.backgroundDownloadQueue.has(normalized)) return;
     if (this.backgroundDownloadPromises.has(normalized)) return;
     this.backgroundDownloadQueue.add(normalized);
-    log2.debug(`Queuing background download: ${grammarFile}`);
+    log.debug(`Queuing background download: ${grammarFile}`);
     const downloadPromise = (async () => {
       try {
         if (!fs7.existsSync(GRAMMAR_DIR)) {
           fs7.mkdirSync(GRAMMAR_DIR, { recursive: true });
         }
-        const { ensureGrammarForExtension } = await import("./download-grammars-PYHKQBNW.js");
-        log2.debug(`Starting download: ${grammarFile}`);
+        const { ensureGrammarForExtension } = await import("./download-grammars-IM7FBWKK.js");
+        log.debug(`Starting download: ${grammarFile}`);
         const result = await ensureGrammarForExtension(normalized);
         if (result.success) {
-          log2.debug(`Download complete: ${grammarFile}`);
+          log.debug(`Download complete: ${grammarFile}`);
         } else {
-          log2.warn(`Download failed: ${grammarFile} - ${result.error}`);
+          log.warn(`Download failed: ${grammarFile} - ${result.error}`);
           this.unavailableGrammars.add(grammarFile);
         }
       } catch (err) {
-        log2.warn(`Download error: ${grammarFile} - ${err.message}`);
+        log.warn(`Download error: ${grammarFile} - ${err.message}`);
         this.unavailableGrammars.add(grammarFile);
       } finally {
         this.backgroundDownloadQueue.delete(normalized);
@@ -2819,9 +2889,9 @@ var TreeSitterPool = class {
           locateFile: () => wasmPath
         });
         this.initialized = true;
-        log2.debug("Initialized WASM runtime");
+        log.debug("Initialized WASM runtime");
       } catch (err) {
-        log2.warn(`Failed to initialize: ${err.message}`);
+        log.warn(`Failed to initialize: ${err.message}`);
         throw err;
       }
     })();
@@ -2850,7 +2920,7 @@ var TreeSitterPool = class {
     if (grammarFiles.size === 0) {
       return { downloaded: [], failed: [], existing: [] };
     }
-    log2.info(`Preparing syntax parsers for ${grammarFiles.size} languages...`);
+    log.info(`Preparing syntax parsers for ${grammarFiles.size} languages...`);
     const results = { downloaded: [], failed: [], existing: [] };
     const downloadPromises = Array.from(grammarFiles.entries()).map(async ([grammarFile, exts]) => {
       const ext = exts[0];
@@ -2868,26 +2938,26 @@ var TreeSitterPool = class {
         if (!fs7.existsSync(GRAMMAR_DIR)) {
           fs7.mkdirSync(GRAMMAR_DIR, { recursive: true });
         }
-        const { ensureGrammarForExtension } = await import("./download-grammars-PYHKQBNW.js");
+        const { ensureGrammarForExtension } = await import("./download-grammars-IM7FBWKK.js");
         const result = await ensureGrammarForExtension(ext);
         if (result.success) {
           const language = await Language.load(grammarPath);
           this._cacheLanguage(grammarFile, language);
           results.downloaded.push(grammarFile);
-          log2.debug(`Downloaded: ${grammarFile}`);
+          log.debug(`Downloaded: ${grammarFile}`);
         } else {
           this.unavailableGrammars.add(grammarFile);
           results.failed.push(grammarFile);
-          log2.warn(`Failed to download: ${grammarFile}`);
+          log.warn(`Failed to download: ${grammarFile}`);
         }
       } catch (err) {
         this.unavailableGrammars.add(grammarFile);
         results.failed.push(grammarFile);
-        log2.warn(`Download error: ${grammarFile} - ${err.message}`);
+        log.warn(`Download error: ${grammarFile} - ${err.message}`);
       }
     });
     await Promise.all(downloadPromises);
-    log2.info(`Prefetch complete: ${results.downloaded.length} downloaded, ${results.existing.length} cached, ${results.failed.length} failed`);
+    log.info(`Prefetch complete: ${results.downloaded.length} downloaded, ${results.existing.length} cached, ${results.failed.length} failed`);
     return results;
   }
   /**
@@ -2961,36 +3031,36 @@ var TreeSitterPool = class {
     const grammarPath = path6.join(GRAMMAR_DIR, grammarFile);
     if (!fs7.existsSync(grammarPath)) {
       if (autoDownload && !this.unavailableGrammars.has(grammarFile)) {
-        log2.info(`Downloading grammar: ${grammarFile}`);
+        log.info(`Downloading grammar: ${grammarFile}`);
         try {
           if (!fs7.existsSync(GRAMMAR_DIR)) {
             fs7.mkdirSync(GRAMMAR_DIR, { recursive: true });
           }
-          const { ensureGrammarForExtension } = await import("./download-grammars-PYHKQBNW.js");
+          const { ensureGrammarForExtension } = await import("./download-grammars-IM7FBWKK.js");
           const result = await ensureGrammarForExtension(ext);
           if (!result.success) {
-            log2.warn(`Download failed: ${grammarFile} - ${result.error}`);
+            log.warn(`Download failed: ${grammarFile} - ${result.error}`);
             this.unavailableGrammars.add(grammarFile);
             return null;
           }
-          log2.debug(`Downloaded: ${grammarFile}`);
+          log.debug(`Downloaded: ${grammarFile}`);
         } catch (err) {
-          log2.warn(`Download error: ${grammarFile} - ${err.message}`);
+          log.warn(`Download error: ${grammarFile} - ${err.message}`);
           this.unavailableGrammars.add(grammarFile);
           return null;
         }
       } else {
-        log2.debug(`Grammar not found: ${grammarFile}`);
+        log.debug(`Grammar not found: ${grammarFile}`);
         return null;
       }
     }
     try {
       const language = await Language.load(grammarPath);
       this._cacheLanguage(grammarFile, language);
-      log2.debug(`Loaded grammar: ${grammarFile}`);
+      log.debug(`Loaded grammar: ${grammarFile}`);
       return language;
     } catch (err) {
-      log2.warn(`Failed to load ${grammarFile}: ${err.message}`);
+      log.warn(`Failed to load ${grammarFile}: ${err.message}`);
       this.unavailableGrammars.add(grammarFile);
       return null;
     }
@@ -3096,7 +3166,7 @@ for (const [name, grammar] of Object.entries(GRAMMAR_MANIFEST)) {
 }
 
 // src/text/ast-chunker.js
-var log3 = createLogger("ASTChunker");
+var log2 = createLogger("ASTChunker");
 async function astChunk(code, ext, options = {}) {
   const { targetTokens = 400 } = options;
   if (!treeSitterPool.isSupported(ext)) {
@@ -3106,7 +3176,7 @@ async function astChunk(code, ext, options = {}) {
   try {
     parser = await treeSitterPool.getParser(ext);
   } catch (err) {
-    log3.debug(`Parser init failed for .${ext}: ${err.message}`);
+    log2.debug(`Parser init failed for .${ext}: ${err.message}`);
     return null;
   }
   if (!parser) {
@@ -3120,7 +3190,7 @@ async function astChunk(code, ext, options = {}) {
   try {
     tree = parser.parse(code);
   } catch (err) {
-    log3.debug(`Parse failed for .${ext}: ${err.message}`);
+    log2.debug(`Parse failed for .${ext}: ${err.message}`);
     return null;
   }
   if (!tree || !tree.rootNode) {
@@ -3138,7 +3208,6 @@ async function astChunk(code, ext, options = {}) {
     tree.delete();
   }
 }
-var MAX_AST_DEPTH = 500;
 function walkTree(node, code, chunkNodeTypes, chunks, family, depth = 0) {
   if (!node) return;
   if (depth > MAX_AST_DEPTH) {
@@ -3347,7 +3416,7 @@ function splitOversizedChunk(chunk, targetTokens) {
 }
 
 // src/text/chunker.js
-var log4 = createLogger("Chunker");
+var log3 = createLogger("Chunker");
 var MIN_LINES_BEFORE_SPLIT = 3;
 var MIN_CHUNK_LENGTH = 20;
 var chunkingStats = {
@@ -3385,7 +3454,7 @@ async function smartChunk(content, file, config3) {
     }
   } catch (err) {
     if (process.env.DEBUG) {
-      log4.debug(`AST failed for ${file}: ${err.message}`);
+      log3.debug(`AST failed for ${file}: ${err.message}`);
     }
   }
   chunkingStats.regex.total++;
@@ -3488,6 +3557,8 @@ function regexChunk(content, file, config3) {
 }
 
 // src/search/symbol-patterns.js
+var MAX_SYMBOLS_PER_CHUNK = 500;
+var MAX_CONTENT_LENGTH = 1e5;
 var SYMBOL_PATTERNS = {
   // JavaScript/TypeScript
   js: [
@@ -3567,34 +3638,46 @@ function splitIdentifier(text) {
   return text.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").replace(/_/g, " ").replace(/-/g, " ").toLowerCase().trim();
 }
 function extractSymbols(content, ext = "js") {
+  if (!content || content.length > MAX_CONTENT_LENGTH) {
+    return [];
+  }
   const patterns = getPatternsForExtension(ext);
   const symbolWords = /* @__PURE__ */ new Set();
+  let symbolCount = 0;
   for (const pattern of patterns) {
     pattern.lastIndex = 0;
     let match;
     while ((match = pattern.exec(content)) !== null) {
+      if (symbolCount >= MAX_SYMBOLS_PER_CHUNK) {
+        break;
+      }
       const symbolName = match[1];
-      if (!symbolName || symbolName.length < 2) continue;
+      if (!symbolName || symbolName.length < 2 || symbolName.length > 100) continue;
       const words = splitIdentifier(symbolName).split(/\s+/);
       for (const word of words) {
-        if (word.length >= 2) {
+        if (word.length >= 2 && word.length <= 50) {
           symbolWords.add(word);
+          symbolCount++;
         }
       }
+    }
+    if (symbolCount >= MAX_SYMBOLS_PER_CHUNK) {
+      break;
     }
   }
   return Array.from(symbolWords);
 }
 
+// src/indexing/indexer.js
+import pLimit2 from "p-limit";
+
 // src/indexing/worker-pool.js
 import path8 from "path";
 import fs8 from "fs";
-import os2 from "os";
+import os from "os";
 import { Worker } from "worker_threads";
 import { fileURLToPath as fileURLToPath2 } from "url";
 var __dirname2 = path8.dirname(fileURLToPath2(import.meta.url));
-var WORKER_INIT_TIMEOUT_MS = 12e4;
-var WORKER_BATCH_TIMEOUT_MS = 3e5;
 function findWorkerPath() {
   const candidates = [
     // Source: when running from src/indexing/worker-pool.js
@@ -3650,7 +3733,7 @@ var WorkerPool = class {
       this._initialized = true;
       return;
     }
-    const numWorkers = this.config.workerThreads === "auto" ? Math.max(1, os2.cpus().length - 1) : this.config.workerThreads || 1;
+    const numWorkers = this.config.workerThreads === "auto" ? Math.max(1, os.cpus().length - 1) : this.config.workerThreads || 1;
     if (numWorkers <= 1) {
       indexerLog.info("Single-threaded mode (1 CPU detected)");
       this._initialized = true;
@@ -3919,6 +4002,7 @@ var FileDiscovery = class {
 
 // src/indexing/file-change-detector.js
 import fs10 from "fs/promises";
+import pLimit from "p-limit";
 
 // src/utils/hash.js
 import crypto from "crypto";
@@ -3927,6 +4011,7 @@ function hashContent(content) {
 }
 
 // src/indexing/file-change-detector.js
+var FILE_HANDLE_CONCURRENCY = 50;
 var FileChangeDetector = class {
   /**
    * @param {Object} cache - Cache instance with getFileHash/setFileHash methods
@@ -3940,13 +4025,16 @@ var FileChangeDetector = class {
   }
   /**
    * Check if a single file has changed using two-phase hash strategy.
+   * Security: Uses file handle to prevent TOCTOU race condition (CWE-367)
    * 
    * @param {string} file - Absolute file path
    * @returns {Promise<Object|null>} File info if changed, null if unchanged
    */
   async checkFile(file) {
+    let handle = null;
     try {
-      const stats = await fs10.stat(file);
+      handle = await fs10.open(file, "r");
+      const stats = await handle.stat();
       if (stats.isDirectory()) {
         return null;
       }
@@ -3958,8 +4046,8 @@ var FileChangeDetector = class {
       if (cachedHash && cachedHash.startsWith(quickHash + ":")) {
         return null;
       }
-      const content = await fs10.readFile(file, "utf-8");
-      const contentHash = hashContent(content);
+      const buffer = await handle.readFile("utf-8");
+      const contentHash = hashContent(buffer);
       const fullHash = `${quickHash}:${contentHash}`;
       if (cachedHash) {
         const cachedContentHash = cachedHash.split(":")[2];
@@ -3968,9 +4056,14 @@ var FileChangeDetector = class {
           return null;
         }
       }
-      return { file, content, hash: fullHash };
+      return { file, content: buffer, hash: fullHash };
     } catch {
       return null;
+    } finally {
+      if (handle) {
+        await handle.close().catch(() => {
+        });
+      }
     }
   }
   /**
@@ -3985,6 +4078,7 @@ var FileChangeDetector = class {
   /**
    * Filter a list of files to only those that have changed.
    * Uses batch processing for efficiency with large file sets.
+   * Security: Uses file handles to prevent TOCTOU race conditions (CWE-367)
    * 
    * @param {Array<string>} files - Array of file paths to check
    * @returns {Promise<Array<Object>>} Array of changed files with content and hash
@@ -3994,12 +4088,15 @@ var FileChangeDetector = class {
     const filesToProcess = [];
     const skippedCount = { unchanged: 0, tooLarge: 0, error: 0, quickSkip: 0 };
     const BATCH_SIZE = 500;
+    const limit = pLimit(FILE_HANDLE_CONCURRENCY);
     for (let i = 0; i < files.length; i += BATCH_SIZE) {
       const batch = files.slice(i, i + BATCH_SIZE);
       const results = await Promise.all(
-        batch.map(async (file) => {
+        batch.map((file) => limit(async () => {
+          let handle = null;
           try {
-            const stats = await fs10.stat(file);
+            handle = await fs10.open(file, "r");
+            const stats = await handle.stat();
             if (stats.isDirectory()) {
               return null;
             }
@@ -4013,7 +4110,7 @@ var FileChangeDetector = class {
               skippedCount.quickSkip++;
               return null;
             }
-            const content = await fs10.readFile(file, "utf-8");
+            const content = await handle.readFile("utf-8");
             const contentHash = hashContent(content);
             const fullHash = `${quickHash}:${contentHash}`;
             if (cachedHash) {
@@ -4028,8 +4125,13 @@ var FileChangeDetector = class {
           } catch {
             skippedCount.error++;
             return null;
+          } finally {
+            if (handle) {
+              await handle.close().catch(() => {
+              });
+            }
           }
-        })
+        }))
       );
       for (const result of results) {
         if (result) filesToProcess.push(result);
@@ -4245,6 +4347,7 @@ var ProgressReporter = class {
 };
 
 // src/indexing/indexer.js
+var CHUNK_CONCURRENCY = 8;
 var CodebaseIndexer = class {
   /**
    * @param {Object} processor - EmbeddingProcessor instance
@@ -4257,6 +4360,8 @@ var CodebaseIndexer = class {
     this.cache = cache2;
     this.config = config3;
     this.isIndexing = false;
+    this.workersInitialized = false;
+    this.keepWorkersAlive = config3.keepWorkersAlive !== false;
     this.workerPool = new WorkerPool(config3);
     this.fileDiscovery = new FileDiscovery(config3);
     this.changeDetector = new FileChangeDetector(cache2, config3);
@@ -4296,6 +4401,37 @@ var CodebaseIndexer = class {
     this.workerPool.terminate();
     this.workers = [];
     this.workerReady = [];
+    this.workersInitialized = false;
+  }
+  /**
+   * Initialize workers lazily (only once unless terminated).
+   * @returns {Promise<void>}
+   */
+  async initializeWorkersOnce() {
+    if (this.workersInitialized) return;
+    await this.initializeWorkers();
+    this.workersInitialized = true;
+  }
+  /**
+   * Gracefully shutdown the indexer and all resources.
+   * @returns {Promise<void>}
+   */
+  async shutdown() {
+    indexerLog.info("Indexer: shutting down...");
+    if (this.workersInitialized) {
+      this.terminateWorkers();
+    }
+    if (this.fileWatcher) {
+      this.fileWatcher.stop();
+      this.fileWatcher = null;
+    }
+    if (this.watcher) {
+      this.watcher = null;
+    }
+    if (this.cache) {
+      await this.cache.shutdown();
+    }
+    indexerLog.info("Indexer: shutdown complete");
   }
   /**
    * Ensure the embedding processor is ready.
@@ -4394,76 +4530,144 @@ var CodebaseIndexer = class {
    * @returns {Promise<Object>} Indexing result
    */
   async indexAll(force = false) {
-    if (this.isIndexing) {
-      indexerLog.warn("Indexing already in progress, skipping concurrent request");
-      return { skipped: true, reason: "Indexing already in progress" };
-    }
-    this.isIndexing = true;
+    const preCheck = await this._preIndexChecks(force);
+    if (preCheck.skip) return preCheck.result;
+    const startTime = Date.now();
     try {
-      if (force) {
-        indexerLog.info("Force reindex requested: clearing cache");
-        this.cache.setVectorStore([]);
-        this.cache.fileHashes = /* @__PURE__ */ new Map();
-      }
-      const totalStartTime = Date.now();
-      indexerLog.info(`Starting optimized indexing in ${this.config.searchDirectory}...`);
-      resetChunkingStats();
-      const processorReadyPromise = this.ensureProcessorReady();
-      const files = await this.fileDiscovery.discover();
-      await processorReadyPromise;
+      const files = await this._discoverFiles();
       if (files.length === 0) {
-        indexerLog.warn("No files found to index");
-        this.progressReporter.complete("No files found to index");
-        return { skipped: false, filesProcessed: 0, chunksCreated: 0, message: "No files found to index" };
+        return this._buildResult(0, 0, 0, 0, startTime, "No files found");
       }
-      this.progressReporter.sendDiscoveryComplete(files.length);
-      const extensions = [...new Set(files.map((f) => path11.extname(f).slice(1).toLowerCase()))];
-      await treeSitterPool.prefetchGrammarsForExtensions(extensions);
-      if (!force) {
-        this._pruneDeletedFiles(files);
-      }
-      const filesToProcess = await this.changeDetector.filterChanged(files);
-      if (filesToProcess.length === 0) {
-        indexerLog.info("All files unchanged, nothing to index");
-        this.progressReporter.complete("All files up to date");
+      const { toProcess, unchanged, skipped } = await this._detectFileChanges(files, force);
+      if (toProcess.length === 0) {
         await this.cache.save();
-        const vectorStore2 = this.cache.getVectorStore();
-        return {
-          skipped: false,
-          filesProcessed: 0,
-          chunksCreated: 0,
-          totalFiles: new Set(vectorStore2.map((v) => v.file)).size,
-          totalChunks: vectorStore2.length,
-          message: "All files up to date"
-        };
+        return this._buildResult(0, unchanged, skipped, 0, startTime, "All files up to date");
       }
-      this.progressReporter.sendFilteringComplete(filesToProcess.length);
       const { adaptiveBatchSize, useWorkers } = await this._setupProcessingMode(files.length);
-      const { totalChunks, processedFiles } = await this._processFiles(
-        filesToProcess,
+      const { totalChunks, processedFiles } = await this._processFileBatches(
+        toProcess,
         adaptiveBatchSize,
         useWorkers
       );
-      if (useWorkers) {
-        this.terminateWorkers();
-      }
-      const totalTime = ((Date.now() - totalStartTime) / 1e3).toFixed(1);
-      this.progressReporter.send(100, 100, `Complete: ${totalChunks} chunks in ${totalTime}s`);
-      this._logChunkingStats();
-      await this.cache.save();
-      const vectorStore = this.cache.getVectorStore();
-      return {
-        skipped: false,
-        filesProcessed: processedFiles,
-        chunksCreated: totalChunks,
-        totalFiles: new Set(vectorStore.map((v) => v.file)).size,
-        totalChunks: vectorStore.length,
-        duration: totalTime,
-        message: `Indexed ${processedFiles} files (${totalChunks} chunks) in ${totalTime}s`
-      };
+      await this._postProcess(startTime, totalChunks, useWorkers);
+      return this._buildResult(processedFiles, unchanged, skipped, totalChunks, startTime);
     } finally {
       this.isIndexing = false;
     }
+  }
+  /**
+   * Pre-flight checks before indexing.
+   * @private
+   * @param {boolean} force - Force reindex flag
+   * @returns {Promise<{skip: boolean, result?: Object}>}
+   */
+  async _preIndexChecks(force) {
+    if (this.isIndexing) {
+      indexerLog.warn("Indexing already in progress, skipping concurrent request");
+      return { skip: true, result: { skipped: true, reason: "Indexing already in progress" } };
+    }
+    this.isIndexing = true;
+    if (force) {
+      indexerLog.info("Force reindex requested: clearing cache");
+      this.cache.setVectorStore([]);
+      this.cache.fileHashes = /* @__PURE__ */ new Map();
+    }
+    indexerLog.info(`Starting optimized indexing in ${this.config.searchDirectory}...`);
+    resetChunkingStats();
+    return { skip: false };
+  }
+  /**
+   * Discover all indexable files.
+   * @private
+   * @returns {Promise<string[]>}
+   */
+  async _discoverFiles() {
+    const processorReadyPromise = this.ensureProcessorReady();
+    const files = await this.fileDiscovery.discover();
+    await processorReadyPromise;
+    if (files.length === 0) {
+      indexerLog.warn("No files found to index");
+      this.progressReporter.complete("No files found to index");
+      return [];
+    }
+    this.progressReporter.sendDiscoveryComplete(files.length);
+    const extensions = [...new Set(files.map((f) => path11.extname(f).slice(1).toLowerCase()))];
+    await treeSitterPool.prefetchGrammarsForExtensions(extensions);
+    return files;
+  }
+  /**
+   * Detect which files need processing.
+   * @private
+   * @param {string[]} files - All discovered files
+   * @param {boolean} force - Force reindex flag
+   * @returns {Promise<{toProcess: Object[], unchanged: number, skipped: number}>}
+   */
+  async _detectFileChanges(files, force) {
+    if (!force) {
+      this._pruneDeletedFiles(files);
+    }
+    const toProcess = await this.changeDetector.filterChanged(files);
+    const unchanged = files.length - toProcess.length;
+    if (toProcess.length === 0) {
+      indexerLog.info("All files unchanged, nothing to index");
+      this.progressReporter.complete("All files up to date");
+    } else {
+      this.progressReporter.sendFilteringComplete(toProcess.length);
+    }
+    return { toProcess, unchanged, skipped: 0 };
+  }
+  /**
+   * Process files in batches (renamed from _processFiles to avoid conflict).
+   * @private
+   * @param {Object[]} filesToProcess - Files to process
+   * @param {number} batchSize - Batch size
+   * @param {boolean} useWorkers - Whether to use worker threads
+   * @returns {Promise<{totalChunks: number, processedFiles: number}>}
+   */
+  async _processFileBatches(filesToProcess, batchSize, useWorkers) {
+    return this._processFiles(filesToProcess, batchSize, useWorkers);
+  }
+  /**
+   * Post-processing after indexing.
+   * @private
+   * @param {number} startTime - Start timestamp
+   * @param {number} totalChunks - Total chunks created
+   * @param {boolean} useWorkers - Whether workers were used
+   */
+  async _postProcess(startTime, totalChunks, useWorkers) {
+    if (useWorkers && !this.keepWorkersAlive) {
+      this.terminateWorkers();
+    }
+    const totalTime = ((Date.now() - startTime) / 1e3).toFixed(1);
+    this.progressReporter.send(100, 100, `Complete: ${totalChunks} chunks in ${totalTime}s`);
+    this._logChunkingStats();
+    await this.cache.save();
+  }
+  /**
+   * Build the result object.
+   * @private
+   * @param {number} processed - Number of files processed
+   * @param {number} unchanged - Number of unchanged files
+   * @param {number} skipped - Number of skipped files
+   * @param {number} chunksCreated - Number of chunks created in this run
+   * @param {number} startTime - Start timestamp
+   * @param {string} [message] - Optional message
+   * @returns {Object}
+   */
+  _buildResult(processed, unchanged, skipped, chunksCreated, startTime, message) {
+    const vectorStore = this.cache.getVectorStore();
+    const totalTime = ((Date.now() - startTime) / 1e3).toFixed(1);
+    const totalFiles = new Set(vectorStore.map((v) => v.file)).size;
+    const totalChunks = vectorStore.length;
+    return {
+      skipped: false,
+      filesProcessed: processed,
+      chunksCreated,
+      totalFiles,
+      totalChunks,
+      duration: totalTime,
+      message: message || `Indexed ${processed} files (${chunksCreated} chunks) in ${totalTime}s`
+    };
   }
   /**
    * Set up file watcher for incremental indexing.
@@ -4515,11 +4719,11 @@ var CodebaseIndexer = class {
     const isGpuMode = this.config.device && this.config.device !== "cpu";
     const deviceIsSafe = isWorkerCompatible(this.config.device || "cpu");
     const onnxThreading = this.config.numThreads !== void 0 && this.config.numThreads !== 1;
-    const useWorkers = deviceIsSafe && !onnxThreading && os3.cpus().length > 1 && (this.config.workerThreads === "auto" || this.config.workerThreads > 1);
+    const useWorkers = deviceIsSafe && !onnxThreading && os2.cpus().length > 1 && (this.config.workerThreads === "auto" || this.config.workerThreads > 1);
     if (isGpuMode) {
       indexerLog.info(`GPU mode (${this.config.device}) - using batched processor`);
     } else if (useWorkers) {
-      await this.initializeWorkers();
+      await this.initializeWorkersOnce();
       indexerLog.info(`Multi-threaded mode: ${this.workerPool.workerCount} workers active`);
     } else if (onnxThreading) {
       indexerLog.info(`ONNX threading mode (${this.config.numThreads === 0 ? "auto" : this.config.numThreads} threads)`);
@@ -4555,6 +4759,7 @@ var CodebaseIndexer = class {
       } else {
         results = await this.processor.processChunks(allChunks);
       }
+      this._useWorkersInCurrentRun = useWorkers;
       totalChunks += this._storeResults(results, allChunks);
       processedFiles += batch.length;
       discoveredChunks = Math.max(discoveredChunks, totalChunks);
@@ -4577,21 +4782,25 @@ var CodebaseIndexer = class {
    * @returns {Promise<Array>}
    */
   async _chunkBatch(batch) {
-    const allChunks = [];
-    for (const { file, content, hash } of batch) {
+    for (const { file } of batch) {
       this.cache.removeFileFromStore(file);
-      const chunks = await smartChunk(content, file, this.config);
-      for (const chunk of chunks) {
-        allChunks.push({
-          file,
-          text: chunk.text,
-          startLine: chunk.startLine,
-          endLine: chunk.endLine,
-          hash
-        });
-      }
     }
-    return allChunks;
+    const limit = pLimit2(CHUNK_CONCURRENCY);
+    const chunkResults = await Promise.all(
+      batch.map(
+        ({ file, content, hash }) => limit(async () => {
+          const chunks = await smartChunk(content, file, this.config);
+          return chunks.map((chunk) => ({
+            file,
+            text: chunk.text,
+            startLine: chunk.startLine,
+            endLine: chunk.endLine,
+            hash
+          }));
+        })
+      )
+    );
+    return chunkResults.flat();
   }
   /**
    * Store embedding results in cache.
@@ -4838,17 +5047,43 @@ function tokenize(text) {
 }
 var BM25 = class {
   /**
-   * @param {number} k1 - Term frequency saturation parameter (default: 1.5)
-   * @param {number} b - Length normalization parameter (default: 0.75)
+   * @param {number} k1 - Term frequency saturation parameter (default: BM25_K1)
+   * @param {number} b - Length normalization parameter (default: BM25_B)
    */
-  constructor(k1 = 1.5, b = 0.75) {
+  constructor(k1 = BM25_K1, b = BM25_B) {
     this.k1 = k1;
     this.b = b;
     this.documents = [];
     this.docFrequency = /* @__PURE__ */ new Map();
     this.indexMap = /* @__PURE__ */ new Map();
+    this.stringPool = /* @__PURE__ */ new Map();
     this.avgDocLength = 0;
     this.totalDocs = 0;
+  }
+  /**
+   * Intern a string to deduplicate memory usage
+   * Common tokens like "function", "return", "const" are stored once
+   * @param {string} str - String to intern
+   * @returns {string} Interned string reference
+   */
+  _intern(str) {
+    let interned = this.stringPool.get(str);
+    if (!interned) {
+      this.stringPool.set(str, str);
+      interned = str;
+    }
+    return interned;
+  }
+  /**
+   * Intern all tokens in an array
+   * @param {string[]} tokens - Tokens to intern
+   * @returns {string[]} Interned tokens
+   */
+  _internTokens(tokens) {
+    for (let i = 0; i < tokens.length; i++) {
+      tokens[i] = this._intern(tokens[i]);
+    }
+    return tokens;
   }
   /**
    * Build BM25 index from documents
@@ -4858,9 +5093,10 @@ var BM25 = class {
     this.documents = [];
     this.docFrequency.clear();
     this.indexMap.clear();
+    this.stringPool.clear();
     let totalLength = 0;
     for (let i = 0; i < documents.length; i++) {
-      const tokens = tokenize(documents[i]);
+      const tokens = this._internTokens(tokenize(documents[i]));
       const tokenSet = new Set(tokens);
       const tf = /* @__PURE__ */ new Map();
       for (const token of tokens) {
@@ -4892,7 +5128,7 @@ var BM25 = class {
    * @param {number} originalIndex - Original index for this document
    */
   addDocument(text, originalIndex) {
-    const tokens = tokenize(text);
+    const tokens = this._internTokens(tokenize(text));
     const tokenSet = new Set(tokens);
     const tf = /* @__PURE__ */ new Map();
     for (const token of tokens) {
@@ -5024,18 +5260,18 @@ function weightedScoreFusion(semanticResults, bm25Results, alpha = 0.6) {
 
 // src/search/cross-encoder.js
 import { pipeline } from "@huggingface/transformers";
-var log5 = createLogger("CrossEncoder");
+var log4 = createLogger("CrossEncoder");
 var crossEncoder = null;
 var loadPromise = null;
 var modelLoaded = false;
 var DEFAULT_MODEL = "Xenova/ms-marco-MiniLM-L-6-v2";
-var MAX_CONTENT_LENGTH = 512;
+var MAX_CONTENT_LENGTH2 = 512;
 async function ensureCrossEncoder(modelId = DEFAULT_MODEL) {
   if (crossEncoder && modelLoaded) return crossEncoder;
   if (loadPromise) return loadPromise;
   loadPromise = (async () => {
     const startTime = Date.now();
-    log5.info(`Loading ${modelId}...`);
+    log4.info(`Loading ${modelId}...`);
     try {
       crossEncoder = await pipeline("text-classification", modelId, {
         dtype: "fp32",
@@ -5045,10 +5281,10 @@ async function ensureCrossEncoder(modelId = DEFAULT_MODEL) {
       });
       modelLoaded = true;
       const loadTime = ((Date.now() - startTime) / 1e3).toFixed(1);
-      log5.info(`Loaded in ${loadTime}s`);
+      log4.info(`Loaded in ${loadTime}s`);
       return crossEncoder;
     } catch (err) {
-      log5.warn(`Failed to load: ${err.message}`);
+      log4.warn(`Failed to load: ${err.message}`);
       loadPromise = null;
       throw err;
     }
@@ -5076,7 +5312,7 @@ async function rerankResults(query, candidates, topK = 10) {
   try {
     const pairs = candidates.map((c) => ({
       text: query,
-      text_pair: (c.content || "").slice(0, MAX_CONTENT_LENGTH)
+      text_pair: (c.content || "").slice(0, MAX_CONTENT_LENGTH2)
     }));
     const scores = await encoder(pairs, {
       batch_size: 64,
@@ -5085,7 +5321,7 @@ async function rerankResults(query, candidates, topK = 10) {
       // Return all scores
     });
     const rerankTime = Date.now() - startTime;
-    log5.debug(`Reranked ${candidates.length} results in ${rerankTime}ms`);
+    log4.debug(`Reranked ${candidates.length} results in ${rerankTime}ms`);
     const reranked = candidates.map((c, i) => {
       let rawScore = scores[i]?.score ?? 0;
       let ceScore;
@@ -5114,7 +5350,7 @@ async function rerankResults(query, candidates, topK = 10) {
     reranked.sort((a, b) => b.score - a.score);
     return reranked.slice(0, topK);
   } catch (err) {
-    log5.warn(`Reranking failed: ${err.message}`);
+    log4.warn(`Reranking failed: ${err.message}`);
     return candidates.slice(0, topK).map((c) => ({
       ...c,
       crossEncoderScore: null,
@@ -5145,16 +5381,17 @@ var HybridSearch = class {
     this.lastVectorStoreSize = 0;
     this.queryCache = null;
     this.useQueryCache = true;
+    this._rebuildLock = null;
     this.processor = processor2;
     this.cache = cache2;
     this.config = config3;
     this.bm25 = null;
     this.lastVectorStoreSize = 0;
     this.queryCache = new LRUCache({
-      max: config3.queryCacheSize || 1e3,
+      max: config3.queryCacheSize || QUERY_CACHE_DEFAULT_SIZE,
       // Max entries
-      maxSize: 5 * 1024 * 1024,
-      // 5MB max size (each embedding ~1.5KB)
+      maxSize: QUERY_CACHE_MAX_SIZE_BYTES,
+      // 5MB max size
       sizeCalculation: (value) => {
         return value.embedding?.length * 4 || value.vector?.length * 4 || 100;
       },
@@ -5168,41 +5405,77 @@ var HybridSearch = class {
     this.useQueryCache = config3.useQueryCache !== false;
   }
   /**
-   * Build/rebuild BM25 index if needed
+   * Build/rebuild BM25 index if needed.
+   * Uses a lock to prevent search operations from reading during rebuild.
+   * @returns {Promise<void>}
    */
-  ensureBM25Index() {
+  async ensureBM25Index() {
     const vectorStore = this.cache.getVectorStore();
     if (!this.bm25 || vectorStore.length !== this.lastVectorStoreSize) {
-      this.bm25 = new BM25();
-      const documents = vectorStore.map((chunk) => chunk.content);
-      this.bm25.index(documents);
-      this.lastVectorStoreSize = vectorStore.length;
+      let unlock;
+      this._rebuildLock = new Promise((resolve) => {
+        unlock = resolve;
+      });
+      try {
+        this.bm25 = new BM25();
+        const documents = vectorStore.map((chunk) => chunk.content);
+        this.bm25.index(documents);
+        this.lastVectorStoreSize = vectorStore.length;
+      } finally {
+        unlock();
+        this._rebuildLock = null;
+      }
     }
   }
-  async search(query, maxResults, options = {}) {
-    const startTime = Date.now();
-    const MAX_QUERY_LENGTH = 1e4;
+  /**
+   * Wait for any in-progress BM25 rebuild to complete.
+   * Call this before performing search operations.
+   * @returns {Promise<void>}
+   */
+  async _waitForRebuild() {
+    if (this._rebuildLock) {
+      await this._rebuildLock;
+    }
+  }
+  /**
+   * Validates the search input query
+   * @param {string} query - The search query to validate
+   * @returns {{ valid: boolean, response?: object }} Validation result
+   */
+  _validateSearchInput(query) {
     if (!query || typeof query !== "string" || !query.trim()) {
       return {
-        results: [],
-        message: "Please provide a search query.",
-        diagnostics: null
+        valid: false,
+        response: {
+          results: [],
+          message: "Please provide a search query.",
+          diagnostics: null
+        }
       };
     }
     if (query.length > MAX_QUERY_LENGTH) {
       return {
-        results: [],
-        message: `Query too long. Maximum length is ${MAX_QUERY_LENGTH} characters.`,
-        diagnostics: null
+        valid: false,
+        response: {
+          results: [],
+          message: `Query too long. Maximum length is ${MAX_QUERY_LENGTH} characters.`,
+          diagnostics: null
+        }
       };
     }
-    const max = Math.min(Math.max(1, maxResults || this.config.maxResults || 10), 100);
+    return { valid: true };
+  }
+  /**
+   * Prepares the searchable store by filtering the vector store
+   * @param {object} options - Search options including fileTypes filter
+   * @returns {{ empty: boolean, searchableStore?: array, filteredCount?: number, chunkToIndex?: Map, message?: string }}
+   */
+  _prepareSearchableStore(options) {
     const vectorStore = this.cache.getVectorStore();
     if (vectorStore.length === 0) {
       return {
-        results: [],
-        message: "No code has been indexed yet. Please wait for initial indexing to complete.",
-        diagnostics: null
+        empty: true,
+        message: "No code has been indexed yet. Please wait for initial indexing to complete."
       };
     }
     const chunkToIndex = /* @__PURE__ */ new Map();
@@ -5226,15 +5499,26 @@ var HybridSearch = class {
     }
     if (searchableStore.length === 0) {
       return {
-        results: [],
-        message: `No code found matching file types: ${options.fileTypes?.join(", ")}`,
-        diagnostics: null
+        empty: true,
+        message: `No code found matching file types: ${options.fileTypes?.join(", ")}`
       };
     }
-    this.ensureBM25Index();
-    const intentResult = detectQueryIntent(query);
-    const { adjustments } = intentResult;
-    const processedQuery = preprocessQuery(query, this.config);
+    return {
+      empty: false,
+      searchableStore,
+      filteredCount,
+      chunkToIndex,
+      vectorStore
+    };
+  }
+  /**
+   * Performs semantic search using embeddings
+   * @param {string} query - The search query
+   * @param {string} processedQuery - The preprocessed query for embedding
+   * @param {array} indexMap - Array of {filteredIdx, originalIdx, chunk} mappings
+   * @returns {Promise<{results: array, queryVector: Float32Array, queryNorm: number}>}
+   */
+  async _performSemanticSearch(query, processedQuery, indexMap) {
     let queryVector = null;
     let queryNorm = null;
     if (this.useQueryCache) {
@@ -5253,25 +5537,56 @@ var HybridSearch = class {
         this.queryCache.set(processedQuery, { vector: queryVector, norm: queryNorm });
       }
     }
-    const queryTerms = splitCodeIdentifiers(query).split(/\s+/).filter((t) => t.length > 2);
-    const lowerQuery = query.toLowerCase();
-    const indexMap = searchableStore.map((chunk, filteredIdx) => {
-      const originalIdx = chunkToIndex.get(chunk);
-      return { filteredIdx, originalIdx, chunk };
-    });
-    const origToMapping = /* @__PURE__ */ new Map();
-    for (const m of indexMap) {
-      origToMapping.set(m.originalIdx, m);
-    }
-    const semanticResults = indexMap.map(({ filteredIdx, originalIdx, chunk }) => {
+    const results = indexMap.map(({ filteredIdx, originalIdx, chunk }) => {
       const score = chunk.norm ? cosineSimilarityWithNorm(queryVector, chunk.vector, queryNorm, chunk.norm) : cosineSimilarity(queryVector, chunk.vector);
       return { index: originalIdx, filteredIdx, score, semanticScore: score };
-    }).sort((a, b) => b.score - a.score).slice(0, 100);
+    }).sort((a, b) => b.score - a.score).slice(0, DEFAULT_SEMANTIC_CANDIDATES);
+    return { results, queryVector, queryNorm };
+  }
+  /**
+   * Performs BM25 keyword search
+   * @param {string} query - The search query
+   * @param {Map} origToMapping - Map of original index to mapping object
+   * @returns {{ results: array, bm25Results: array }}
+   */
+  _performBM25Search(query, origToMapping) {
     const bm25Results = this.bm25.search(query, 100);
     const bm25Filtered = bm25Results.filter((r) => origToMapping.has(r.index)).map((r) => {
       const mapping = origToMapping.get(r.index);
       return { ...r, filteredIdx: mapping.filteredIdx, bm25Score: r.score };
     });
+    return { results: bm25Filtered, bm25Results };
+  }
+  /**
+   * Computes symbol boost for a chunk based on query term matches
+   * @param {string[]} chunkSymbols - Array of symbol names in the chunk
+   * @param {string[]} queryTerms - Array of query terms to match against
+   * @returns {{ hasSymbolMatch: boolean, symbolBoost: number }}
+   */
+  _computeSymbolBoost(chunkSymbols, queryTerms) {
+    if (!chunkSymbols.length || !queryTerms.length) {
+      return { hasSymbolMatch: false, symbolBoost: 0 };
+    }
+    for (const symbol of chunkSymbols) {
+      for (const term of queryTerms) {
+        if (symbol.includes(term) || term.includes(symbol)) {
+          return { hasSymbolMatch: true, symbolBoost: SYMBOL_MATCH_BOOST };
+        }
+      }
+    }
+    return { hasSymbolMatch: false, symbolBoost: 0 };
+  }
+  /**
+   * Fuses semantic and BM25 results with intent-aware scoring
+   * @param {array} semanticResults - Results from semantic search
+   * @param {array} bm25Filtered - Filtered BM25 results
+   * @param {array} bm25Results - Raw BM25 results for maxBM25 calculation
+   * @param {object} adjustments - Intent adjustments including semanticWeight and exactMatchBoost
+   * @param {object} context - Additional context {query, queryTerms, vectorStore, maxResults, intentResult}
+   * @returns {array} Fused and scored chunks
+   */
+  _fuseAndRankResults(semanticResults, bm25Filtered, bm25Results, adjustments, context) {
+    const { query, queryTerms, vectorStore, maxResults, intentResult } = context;
     const semanticWeight = adjustments.semanticWeight;
     const fusedResults = weightedScoreFusion(semanticResults, bm25Filtered, semanticWeight);
     const semResultMap = new Map(semanticResults.map((r) => [r.index, r]));
@@ -5279,6 +5594,7 @@ var HybridSearch = class {
     const semRankMap = new Map(semanticResults.map((r, i) => [r.index, i + 1]));
     const bm25RankMap = new Map(bm25Filtered.map((r, i) => [r.index, i + 1]));
     const maxBM25 = bm25Results.length > 0 ? Math.max(...bm25Results.map((r) => r.score)) : 1e-3;
+    const lowerQuery = query.toLowerCase();
     const scoredChunks = fusedResults.slice(0, maxResults * 2).map(({ index, score: rrfScore }) => {
       const chunk = vectorStore[index];
       let score = rrfScore;
@@ -5294,20 +5610,13 @@ var HybridSearch = class {
         hasExactMatch = true;
         matchReasons.push(`exact phrase "${query}"`);
       }
-      let hasSymbolMatch = false;
-      const chunkSymbols = chunk.symbols || [];
-      for (const symbol of chunkSymbols) {
-        for (const term of queryTerms) {
-          if (symbol.includes(term) || term.includes(symbol)) {
-            score += 0.02;
-            hasSymbolMatch = true;
-            if (!matchReasons.some((r) => r.includes("symbol"))) {
-              matchReasons.push(`symbol match`);
-            }
-            break;
-          }
-        }
-        if (hasSymbolMatch) break;
+      const { hasSymbolMatch, symbolBoost } = this._computeSymbolBoost(
+        chunk.symbols || [],
+        queryTerms
+      );
+      if (hasSymbolMatch) {
+        score += symbolBoost;
+        matchReasons.push("symbol match");
       }
       const semRank = semRankMap.get(index) || 0;
       const bm25Rank = bm25RankMap.get(index) || 0;
@@ -5329,6 +5638,15 @@ var HybridSearch = class {
       };
     });
     scoredChunks.sort((a, b) => b.score - a.score);
+    return scoredChunks;
+  }
+  /**
+   * Removes overlapping chunks from the same file
+   * @param {array} scoredChunks - Array of scored chunks
+   * @param {number} maxResults - Maximum results to return
+   * @returns {array} Deduplicated results
+   */
+  _deduplicateResults(scoredChunks, maxResults) {
     const deduped = [];
     const seenRanges = /* @__PURE__ */ new Map();
     for (const chunk of scoredChunks) {
@@ -5343,14 +5661,23 @@ var HybridSearch = class {
         if (deduped.length >= maxResults) break;
       }
     }
-    const results = deduped;
+    return deduped;
+  }
+  /**
+   * Reranks results using cross-encoder if enabled
+   * @param {string} query - The search query
+   * @param {array} results - Results to rerank
+   * @param {number} maxResults - Maximum results to return
+   * @returns {Promise<{results: array, usedCrossEncoder: boolean, rerankTimeMs: number}>}
+   */
+  async _rerankWithCrossEncoder(query, results, maxResults) {
     let finalResults = results;
     let usedCrossEncoder = false;
     let rerankTimeMs = 0;
     if (this.config.useCrossEncoder && results.length > 1) {
       try {
         const rerankStart = Date.now();
-        finalResults = await rerankResults(query, results, max);
+        finalResults = await rerankResults(query, results, maxResults);
         rerankTimeMs = Date.now() - rerankStart;
         usedCrossEncoder = true;
         searchLog.debug(`Cross-encoder reranked ${results.length} results in ${rerankTimeMs}ms`);
@@ -5359,23 +5686,128 @@ var HybridSearch = class {
         finalResults = results;
       }
     }
+    return { results: finalResults, usedCrossEncoder, rerankTimeMs };
+  }
+  /**
+   * Builds search diagnostics object
+   * @param {object} params - Diagnostic parameters
+   * @returns {object} Diagnostics object
+   */
+  _buildDiagnostics(params) {
+    const {
+      query,
+      processedQuery,
+      intentResult,
+      searchableStoreLength,
+      filteredCount,
+      searchTime,
+      usedCrossEncoder,
+      rerankTimeMs
+    } = params;
+    return {
+      query,
+      processedQuery,
+      intent: intentResult.intent,
+      intentConfidence: intentResult.confidence,
+      chunksSearched: searchableStoreLength,
+      chunksFiltered: filteredCount,
+      searchTimeMs: searchTime,
+      queryCacheSize: this.queryCache.size,
+      usedCrossEncoder,
+      rerankTimeMs,
+      crossEncoderReady: isCrossEncoderReady()
+    };
+  }
+  /**
+   * Performs hybrid semantic + keyword search across the indexed codebase.
+   * 
+   * Combines embedding-based semantic search with BM25 keyword matching,
+   * using query intent detection to optimize ranking. Results are deduplicated
+   * and optionally reranked using a cross-encoder model.
+   * 
+   * @param {string} query - Natural language or code-like search query (max 1000 chars)
+   * @param {number} [maxResults=10] - Maximum number of results to return (clamped to 1-100)
+   * @param {Object} [options={}] - Search options
+   * @param {string[]} [options.fileTypes] - Filter by file extensions (e.g., ['.js', '.ts'])
+   * 
+   * @returns {Promise<{results: Object[], message: string|null, diagnostics: Object|null}>} Search response containing:
+   *   - `results`: Array of ranked code chunks with score, file path, line numbers, and content
+   *   - `message`: Error or informational message (null on success)
+   *   - `diagnostics`: Search performance metrics (timing, intent, cache stats)
+   * 
+   * @throws {AppError} When embedding generation fails or processor is unavailable
+   * 
+   * @example
+   * // Basic semantic search
+   * const { results } = await hybridSearch.search('authentication middleware', 5);
+   * results.forEach(r => console.log(`${r.file}:${r.startLine} - ${r.score}`));
+   * 
+   * @example
+   * // Search with file type filter
+   * const { results, diagnostics } = await hybridSearch.search(
+   *   'useEffect hook',
+   *   10,
+   *   { fileTypes: ['.tsx', '.jsx'] }
+   * );
+   * console.log(`Searched ${diagnostics.chunksSearched} chunks in ${diagnostics.searchTimeMs}ms`);
+   */
+  async search(query, maxResults, options = {}) {
+    const startTime = Date.now();
+    const validationResult = this._validateSearchInput(query);
+    if (!validationResult.valid) {
+      return validationResult.response;
+    }
+    const max = Math.min(Math.max(1, maxResults || this.config.maxResults || 10), 100);
+    const storeResult = this._prepareSearchableStore(options);
+    if (storeResult.empty) {
+      return { results: [], message: storeResult.message, diagnostics: null };
+    }
+    const { searchableStore, filteredCount, chunkToIndex, vectorStore } = storeResult;
+    await this._waitForRebuild();
+    await this.ensureBM25Index();
+    const intentResult = detectQueryIntent(query);
+    const { adjustments } = intentResult;
+    const processedQuery = preprocessQuery(query, this.config);
+    const queryTerms = splitCodeIdentifiers(query).split(/\s+/).filter((t) => t.length > 2);
+    const indexMap = searchableStore.map((chunk, filteredIdx) => {
+      const originalIdx = chunkToIndex.get(chunk);
+      return { filteredIdx, originalIdx, chunk };
+    });
+    const origToMapping = /* @__PURE__ */ new Map();
+    for (const m of indexMap) {
+      origToMapping.set(m.originalIdx, m);
+    }
+    const [semanticSearch, bm25Search] = await Promise.all([
+      this._performSemanticSearch(query, processedQuery, indexMap),
+      Promise.resolve(this._performBM25Search(query, origToMapping))
+    ]);
+    const semanticResults = semanticSearch.results;
+    const bm25Filtered = bm25Search.results;
+    const bm25Results = bm25Search.bm25Results;
+    const scoredChunks = this._fuseAndRankResults(
+      semanticResults,
+      bm25Filtered,
+      bm25Results,
+      adjustments,
+      { query, queryTerms, vectorStore, maxResults: max, intentResult }
+    );
+    const dedupedResults = this._deduplicateResults(scoredChunks, max);
+    const rerankResult = await this._rerankWithCrossEncoder(query, dedupedResults, max);
+    const finalResults = rerankResult.results;
     const searchTime = Date.now() - startTime;
     return {
       results: finalResults,
       message: null,
-      diagnostics: {
+      diagnostics: this._buildDiagnostics({
         query,
         processedQuery,
-        intent: intentResult.intent,
-        intentConfidence: intentResult.confidence,
-        chunksSearched: searchableStore.length,
-        chunksFiltered: filteredCount,
-        searchTimeMs: searchTime,
-        queryCacheSize: this.queryCache.size,
-        usedCrossEncoder,
-        rerankTimeMs,
-        crossEncoderReady: isCrossEncoderReady()
-      }
+        intentResult,
+        searchableStoreLength: searchableStore.length,
+        filteredCount,
+        searchTime,
+        usedCrossEncoder: rerankResult.usedCrossEncoder,
+        rerankTimeMs: rerankResult.rerankTimeMs
+      })
     };
   }
   /**
@@ -5608,6 +6040,10 @@ var SearchStats = class {
 
 // src/search/symbol-search.js
 import path15 from "path";
+var MAX_QUERY_LENGTH2 = 200;
+var MAX_SYMBOLS_PER_FILE = 200;
+var MAX_TOTAL_SYMBOLS = 5e4;
+var MAX_CONTENT_LENGTH3 = 1e5;
 var SymbolSearch = class {
   constructor(cache2, config3) {
     this.cache = cache2;
@@ -5617,6 +6053,7 @@ var SymbolSearch = class {
   }
   /**
    * Build symbol index from vector store
+   * Security: Limited iteration prevents CPU exhaustion on large codebases
    */
   buildSymbolIndex() {
     const vectorStore = this.cache.getVectorStore();
@@ -5624,16 +6061,24 @@ var SymbolSearch = class {
       return;
     }
     this.symbolIndex = /* @__PURE__ */ new Map();
+    let totalSymbols = 0;
     for (let i = 0; i < vectorStore.length; i++) {
       const chunk = vectorStore[i];
+      if (!chunk.content || chunk.content.length > MAX_CONTENT_LENGTH3) {
+        continue;
+      }
       const ext = path15.extname(chunk.file).slice(1);
       const patterns = this.getPatternsForExt(ext);
+      let fileSymbolCount = 0;
       for (const pattern of patterns) {
         pattern.lastIndex = 0;
         let match;
         while ((match = pattern.exec(chunk.content)) !== null) {
+          if (fileSymbolCount >= MAX_SYMBOLS_PER_FILE) {
+            break;
+          }
           const symbolName = match[1];
-          if (!symbolName || symbolName.length < 2) continue;
+          if (!symbolName || symbolName.length < 2 || symbolName.length > 100) continue;
           const key = symbolName.toLowerCase();
           if (!this.symbolIndex.has(key)) {
             this.symbolIndex.set(key, []);
@@ -5651,8 +6096,16 @@ var SymbolSearch = class {
               content: chunk.content,
               chunkIndex: i
             });
+            fileSymbolCount++;
+            totalSymbols++;
           }
         }
+        if (fileSymbolCount >= MAX_SYMBOLS_PER_FILE) {
+          break;
+        }
+      }
+      if (totalSymbols >= MAX_TOTAL_SYMBOLS) {
+        break;
       }
     }
     this.lastBuildSize = vectorStore.length;
@@ -5667,9 +6120,17 @@ var SymbolSearch = class {
    * @returns {Array<{name: string, file: string, startLine: number, endLine: number, content: string, matchType: string, score: number}>}
    */
   search(query, maxResults = 10) {
+    if (!query || typeof query !== "string") {
+      return [];
+    }
+    const sanitizedQuery = query.slice(0, MAX_QUERY_LENGTH2).trim();
+    if (sanitizedQuery.length === 0) {
+      return [];
+    }
+    const safeMaxResults = Math.max(1, Math.min(100, maxResults || 10));
     this.buildSymbolIndex();
-    const queryLower = query.toLowerCase();
-    const queryTerms = splitCodeIdentifiers(query).split(/\s+/).filter((t) => t.length > 1);
+    const queryLower = sanitizedQuery.toLowerCase();
+    const queryTerms = splitCodeIdentifiers(sanitizedQuery).split(/\s+/).filter((t) => t.length > 1);
     const results = [];
     for (const [symbolKey, locations] of this.symbolIndex) {
       if (symbolKey === queryLower) {
@@ -5705,7 +6166,7 @@ var SymbolSearch = class {
       if (b.score !== a.score) return b.score - a.score;
       return a.name.length - b.name.length;
     });
-    return results.slice(0, maxResults);
+    return results.slice(0, safeMaxResults);
   }
   formatResults(results) {
     if (results.length === 0) {
@@ -5727,6 +6188,64 @@ var SymbolSearch = class {
 process.env.ORT_LOGGING_LEVEL = "ERROR";
 var require3 = createRequire2(import.meta.url);
 var packageJson = require3("../package.json");
+var RateLimiter = class {
+  /**
+   * Creates a new rate limiter instance.
+   * 
+   * @param {number} [maxRequests=100] - Maximum requests allowed per window
+   * @param {number} [windowMs=60000] - Time window size in milliseconds
+   */
+  constructor(maxRequests = 100, windowMs = 6e4) {
+    this.maxRequests = maxRequests;
+    this.windowMs = windowMs;
+    this.requests = [];
+  }
+  /**
+   * Checks if a request is allowed under the rate limit.
+   * 
+   * Implements sliding window: removes expired timestamps, checks capacity,
+   * and records the current request if allowed. This method should be called
+   * before processing each incoming request.
+   * 
+   * @returns {boolean} `true` if request is allowed, `false` if rate limited
+   * 
+   * @example
+   * if (!rateLimiter.check()) {
+   *   throw new AppError(ErrorCodes.RATE_LIMITED, 'Too many requests');
+   * }
+   * // Proceed with request handling
+   */
+  check() {
+    const now = Date.now();
+    const windowStart = now - this.windowMs;
+    this.requests = this.requests.filter((ts) => ts > windowStart);
+    if (this.requests.length >= this.maxRequests) {
+      return false;
+    }
+    this.requests.push(now);
+    return true;
+  }
+  /**
+   * Gets the number of remaining requests allowed in the current window.
+   * 
+   * Useful for returning rate limit headers (e.g., `X-RateLimit-Remaining`)
+   * or for client-side throttling decisions.
+   * 
+   * @returns {number} Number of requests remaining (0 if limit reached)
+   * 
+   * @example
+   * const remaining = rateLimiter.remaining();
+   * res.setHeader('X-RateLimit-Remaining', remaining);
+   */
+  remaining() {
+    const now = Date.now();
+    const windowStart = now - this.windowMs;
+    this.requests = this.requests.filter((ts) => ts > windowStart);
+    return Math.max(0, this.maxRequests - this.requests.length);
+  }
+};
+var searchRateLimiter = new RateLimiter(100, 6e4);
+var indexRateLimiter = new RateLimiter(20, 6e4);
 var isShuttingDown = false;
 var indexingComplete = false;
 var indexingError = null;
@@ -5809,7 +6328,13 @@ var server = new McpServer({
 });
 async function initialize() {
   const initStart = Date.now();
-  config2 = await loadConfig(workspaceDir);
+  const { config: loadedConfig, warnings } = await loadConfig(workspaceDir);
+  config2 = loadedConfig;
+  if (warnings.length > 0) {
+    for (const warning of warnings) {
+      serverLog.warn(`Config: ${warning}`);
+    }
+  }
   initLogging(config2);
   try {
     await fs12.access(config2.searchDirectory);
@@ -5861,10 +6386,27 @@ Returns: ranked code snippets with file locations and relevance scores.`,
       }
     },
     async ({ query, maxResults }) => {
-      const max = maxResults || config2?.maxResults || 10;
-      const { results, message } = await hybridSearch.search(query, max);
-      const formatted = message || hybridSearch.formatResults(results);
-      return { content: [{ type: "text", text: formatted }] };
+      if (!searchRateLimiter.check()) {
+        const err = new AppError(ErrorCodes.RATE_LIMITED, "Rate limit exceeded. Please wait before making more requests.");
+        serverLog.warn(`Rate limit exceeded for search (${searchRateLimiter.remaining()} remaining)`);
+        return {
+          content: [{ type: "text", text: err.toUserMessage() }],
+          isError: true
+        };
+      }
+      try {
+        const max = maxResults || config2?.maxResults || 10;
+        const { results, message } = await hybridSearch.search(query, max);
+        const formatted = message || hybridSearch.formatResults(results);
+        return { content: [{ type: "text", text: formatted }] };
+      } catch (error) {
+        const appErr = wrapError(error, ErrorCodes.SEARCH_FAILED, `Search failed: ${error.message}`);
+        serverLog.error(`Search error: ${appErr.message}`);
+        return {
+          content: [{ type: "text", text: `\u274C ${appErr.toUserMessage()}` }],
+          isError: true
+        };
+      }
     }
   );
   server.registerTool(
@@ -5889,9 +6431,26 @@ Best for: finding specific named symbols, navigating to definitions.`,
       }
     },
     async ({ query, maxResults, symbolTypes }) => {
-      const results = await symbolSearch.search(query, maxResults || 10, symbolTypes);
-      const formatted = symbolSearch.formatResults(results);
-      return { content: [{ type: "text", text: formatted }] };
+      if (!searchRateLimiter.check()) {
+        const err = new AppError(ErrorCodes.RATE_LIMITED, "Rate limit exceeded. Please wait before making more requests.");
+        serverLog.warn(`Rate limit exceeded for symbol search`);
+        return {
+          content: [{ type: "text", text: err.toUserMessage() }],
+          isError: true
+        };
+      }
+      try {
+        const results = await symbolSearch.search(query, maxResults || 10, symbolTypes);
+        const formatted = symbolSearch.formatResults(results);
+        return { content: [{ type: "text", text: formatted }] };
+      } catch (error) {
+        const appErr = wrapError(error, ErrorCodes.SEARCH_FAILED, `Symbol search failed: ${error.message}`);
+        serverLog.error(`Symbol search error: ${appErr.message}`);
+        return {
+          content: [{ type: "text", text: `\u274C ${appErr.toUserMessage()}` }],
+          isError: true
+        };
+      }
     }
   );
   server.registerTool(
@@ -5909,20 +6468,29 @@ Useful after large code changes or if the index seems out of date.`,
       }
     },
     async ({ force }) => {
-      const result = await indexer.indexAll(force || false);
-      if (result?.skipped) {
+      if (!indexRateLimiter.check()) {
+        const err = new AppError(ErrorCodes.RATE_LIMITED, "Rate limit exceeded. Please wait before triggering another reindex.");
+        serverLog.warn(`Rate limit exceeded for indexing`);
+        return {
+          content: [{ type: "text", text: err.toUserMessage() }],
+          isError: true
+        };
+      }
+      try {
+        const result = await indexer.indexAll(force || false);
+        if (result?.skipped) {
+          return {
+            content: [{
+              type: "text",
+              text: `\u23F3 Indexing skipped: ${result.reason}
+Please wait for the current indexing to complete.`
+            }]
+          };
+        }
         return {
           content: [{
             type: "text",
-            text: `\u23F3 Indexing skipped: ${result.reason}
-Please wait for the current indexing to complete.`
-          }]
-        };
-      }
-      return {
-        content: [{
-          type: "text",
-          text: `\u2705 Codebase reindexed successfully!
+            text: `\u2705 Codebase reindexed successfully!
 
 \u{1F4CA} **Results:**
 - Files processed: ${result.filesProcessed}
@@ -5932,8 +6500,16 @@ Please wait for the current indexing to complete.`
 - Duration: ${result.duration}s
 
 ${result.message}`
-        }]
-      };
+          }]
+        };
+      } catch (error) {
+        const appErr = wrapError(error, ErrorCodes.INDEX_FAILED, `Indexing failed: ${error.message}`);
+        serverLog.error(`Indexing error: ${appErr.message}`);
+        return {
+          content: [{ type: "text", text: `\u274C ${appErr.toUserMessage()}` }],
+          isError: true
+        };
+      }
     }
   );
   server.registerTool(
@@ -6013,5 +6589,6 @@ async function main() {
 }
 main().catch((err) => serverLog.error(err.message));
 export {
+  RateLimiter,
   getIndexingState
 };

@@ -6,4 +6,5 @@ node_modules/
 .workspace-semantic-index-cache/
 test-data
 dist/
+coverage
 # *.md

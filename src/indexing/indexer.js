@@ -18,12 +18,17 @@ import { isWorkerCompatible } from "../embedding/detector.js";
 import { indexerLog as log, ProgressBar } from "../utils/logger.js";
 import { extractSymbols } from "../search/symbol-patterns.js";
 
+import pLimit from "p-limit";
+
 import { WorkerPool } from "./worker-pool.js";
 import { FileDiscovery } from "./file-discovery.js";
 import { FileChangeDetector } from "./file-change-detector.js";
 import { FileWatcher } from "./file-watcher.js";
 import { ProgressReporter } from "./progress-reporter.js";
 import { treeSitterPool } from "../text/tree-sitter-pool.js";
+
+// Limit parallel tree-sitter parsing to avoid pool exhaustion
+const CHUNK_CONCURRENCY = 8;
 
 /**
  * Orchestrates codebase indexing by coordinating specialized components.
@@ -42,6 +47,10 @@ export class CodebaseIndexer {
     this.cache = cache;
     this.config = config;
     this.isIndexing = false;
+    
+    // Worker lifecycle management
+    this.workersInitialized = false;
+    this.keepWorkersAlive = config.keepWorkersAlive !== false; // Default true
     
     // Composed components
     this.workerPool = new WorkerPool(config);
@@ -90,6 +99,48 @@ export class CodebaseIndexer {
     this.workerPool.terminate();
     this.workers = [];
     this.workerReady = [];
+    this.workersInitialized = false;
+  }
+
+  /**
+   * Initialize workers lazily (only once unless terminated).
+   * @returns {Promise<void>}
+   */
+  async initializeWorkersOnce() {
+    if (this.workersInitialized) return;
+    await this.initializeWorkers();
+    this.workersInitialized = true;
+  }
+
+  /**
+   * Gracefully shutdown the indexer and all resources.
+   * @returns {Promise<void>}
+   */
+  async shutdown() {
+    log.info('Indexer: shutting down...');
+    
+    // Terminate workers
+    if (this.workersInitialized) {
+      this.terminateWorkers();
+    }
+    
+    // Stop file watcher
+    if (this.fileWatcher) {
+      this.fileWatcher.stop();
+      this.fileWatcher = null;
+    }
+    
+    // Also stop legacy watcher reference if exists
+    if (this.watcher) {
+      this.watcher = null;
+    }
+    
+    // Flush and close cache
+    if (this.cache) {
+      await this.cache.shutdown();
+    }
+    
+    log.info('Indexer: shutdown complete');
   }
 
   /**
@@ -205,105 +256,183 @@ export class CodebaseIndexer {
    * @returns {Promise<Object>} Indexing result
    */
   async indexAll(force = false) {
+    // Phase 1: Pre-checks
+    const preCheck = await this._preIndexChecks(force);
+    if (preCheck.skip) return preCheck.result;
+
+    const startTime = Date.now();
+
+    try {
+      // Phase 2: File discovery
+      const files = await this._discoverFiles();
+      if (files.length === 0) {
+        return this._buildResult(0, 0, 0, 0, startTime, 'No files found');
+      }
+
+      // Phase 3: Change detection
+      const { toProcess, unchanged, skipped } = await this._detectFileChanges(files, force);
+      if (toProcess.length === 0) {
+        await this.cache.save();
+        return this._buildResult(0, unchanged, skipped, 0, startTime, 'All files up to date');
+      }
+
+      // Phase 4: Process files
+      const { adaptiveBatchSize, useWorkers } = await this._setupProcessingMode(files.length);
+      const { totalChunks, processedFiles } = await this._processFileBatches(
+        toProcess,
+        adaptiveBatchSize,
+        useWorkers
+      );
+
+      // Phase 5: Post-processing
+      await this._postProcess(startTime, totalChunks, useWorkers);
+
+      return this._buildResult(processedFiles, unchanged, skipped, totalChunks, startTime);
+    } finally {
+      this.isIndexing = false;
+    }
+  }
+
+  /**
+   * Pre-flight checks before indexing.
+   * @private
+   * @param {boolean} force - Force reindex flag
+   * @returns {Promise<{skip: boolean, result?: Object}>}
+   */
+  async _preIndexChecks(force) {
     if (this.isIndexing) {
       log.warn("Indexing already in progress, skipping concurrent request");
-      return { skipped: true, reason: "Indexing already in progress" };
+      return { skip: true, result: { skipped: true, reason: "Indexing already in progress" } };
     }
 
     this.isIndexing = true;
 
-    try {
-      if (force) {
-        log.info("Force reindex requested: clearing cache");
-        this.cache.setVectorStore([]);
-        this.cache.fileHashes = new Map();
-      }
+    if (force) {
+      log.info("Force reindex requested: clearing cache");
+      this.cache.setVectorStore([]);
+      this.cache.fileHashes = new Map();
+    }
 
-      const totalStartTime = Date.now();
-      log.info(`Starting optimized indexing in ${this.config.searchDirectory}...`);
-    
-    // Reset chunking stats for this run
+    log.info(`Starting optimized indexing in ${this.config.searchDirectory}...`);
     resetChunkingStats();
-    
-    // Step 1: Parallel initialization
-      const processorReadyPromise = this.ensureProcessorReady();
-      const files = await this.fileDiscovery.discover();
-      await processorReadyPromise;
-      
-      if (files.length === 0) {
-        log.warn("No files found to index");
-        this.progressReporter.complete("No files found to index");
-        return { skipped: false, filesProcessed: 0, chunksCreated: 0, message: "No files found to index" };
-      }
 
-      this.progressReporter.sendDiscoveryComplete(files.length);
+    return { skip: false };
+  }
 
-      // Step 1.5: Pre-download grammars in parallel (non-blocking for other extensions)
-      const extensions = [...new Set(files.map(f => path.extname(f).slice(1).toLowerCase()))];
-      await treeSitterPool.prefetchGrammarsForExtensions(extensions);
+  /**
+   * Discover all indexable files.
+   * @private
+   * @returns {Promise<string[]>}
+   */
+  async _discoverFiles() {
+    // Parallel initialization: processor + file discovery
+    const processorReadyPromise = this.ensureProcessorReady();
+    const files = await this.fileDiscovery.discover();
+    await processorReadyPromise;
 
-      // Step 2: Prune deleted/excluded files
-      if (!force) {
-        this._pruneDeletedFiles(files);
-      }
+    if (files.length === 0) {
+      log.warn("No files found to index");
+      this.progressReporter.complete("No files found to index");
+      return [];
+    }
 
-      // Step 3: Pre-filter unchanged files
-      const filesToProcess = await this.changeDetector.filterChanged(files);
-      
-      if (filesToProcess.length === 0) {
-        log.info("All files unchanged, nothing to index");
-        this.progressReporter.complete("All files up to date");
-        await this.cache.save();
-        const vectorStore = this.cache.getVectorStore();
-        return { 
-          skipped: false, 
-          filesProcessed: 0, 
-          chunksCreated: 0, 
-          totalFiles: new Set(vectorStore.map(v => v.file)).size,
-          totalChunks: vectorStore.length,
-          message: "All files up to date" 
-        };
-      }
+    this.progressReporter.sendDiscoveryComplete(files.length);
 
-      this.progressReporter.sendFilteringComplete(filesToProcess.length);
+    // Pre-download grammars in parallel
+    const extensions = [...new Set(files.map(f => path.extname(f).slice(1).toLowerCase()))];
+    await treeSitterPool.prefetchGrammarsForExtensions(extensions);
 
-      // Step 4: Determine batch size and threading mode
-      const { adaptiveBatchSize, useWorkers } = await this._setupProcessingMode(files.length);
+    return files;
+  }
 
-      // Step 5: Process files
-      const { totalChunks, processedFiles } = await this._processFiles(
-        filesToProcess, 
-        adaptiveBatchSize, 
-        useWorkers
-      );
+  /**
+   * Detect which files need processing.
+   * @private
+   * @param {string[]} files - All discovered files
+   * @param {boolean} force - Force reindex flag
+   * @returns {Promise<{toProcess: Object[], unchanged: number, skipped: number}>}
+   */
+  async _detectFileChanges(files, force) {
+    // Prune deleted/excluded files from cache
+    if (!force) {
+      this._pruneDeletedFiles(files);
+    }
 
-      // Cleanup
-      if (useWorkers) {
-        this.terminateWorkers();
-      }
+    // Filter to only changed files
+    const toProcess = await this.changeDetector.filterChanged(files);
+    const unchanged = files.length - toProcess.length;
 
-      // Save and return results
-    const totalTime = ((Date.now() - totalStartTime) / 1000).toFixed(1);
+    if (toProcess.length === 0) {
+      log.info("All files unchanged, nothing to index");
+      this.progressReporter.complete("All files up to date");
+    } else {
+      this.progressReporter.sendFilteringComplete(toProcess.length);
+    }
+
+    return { toProcess, unchanged, skipped: 0 };
+  }
+
+  /**
+   * Process files in batches (renamed from _processFiles to avoid conflict).
+   * @private
+   * @param {Object[]} filesToProcess - Files to process
+   * @param {number} batchSize - Batch size
+   * @param {boolean} useWorkers - Whether to use worker threads
+   * @returns {Promise<{totalChunks: number, processedFiles: number}>}
+   */
+  async _processFileBatches(filesToProcess, batchSize, useWorkers) {
+    return this._processFiles(filesToProcess, batchSize, useWorkers);
+  }
+
+  /**
+   * Post-processing after indexing.
+   * @private
+   * @param {number} startTime - Start timestamp
+   * @param {number} totalChunks - Total chunks created
+   * @param {boolean} useWorkers - Whether workers were used
+   */
+  async _postProcess(startTime, totalChunks, useWorkers) {
+    // Cleanup workers if not keeping alive
+    if (useWorkers && !this.keepWorkersAlive) {
+      this.terminateWorkers();
+    }
+
+    const totalTime = ((Date.now() - startTime) / 1000).toFixed(1);
     this.progressReporter.send(100, 100, `Complete: ${totalChunks} chunks in ${totalTime}s`);
-    
+
     // Log chunking stats
     this._logChunkingStats();
-    
+
+    // Save cache
     await this.cache.save();
-      
-      const vectorStore = this.cache.getVectorStore();
-      return {
-        skipped: false,
-        filesProcessed: processedFiles,
-        chunksCreated: totalChunks,
-        totalFiles: new Set(vectorStore.map(v => v.file)).size,
-        totalChunks: vectorStore.length,
-        duration: totalTime,
-        message: `Indexed ${processedFiles} files (${totalChunks} chunks) in ${totalTime}s`
-      };
-    } finally {
-      this.isIndexing = false;
-    }
+  }
+
+  /**
+   * Build the result object.
+   * @private
+   * @param {number} processed - Number of files processed
+   * @param {number} unchanged - Number of unchanged files
+   * @param {number} skipped - Number of skipped files
+   * @param {number} chunksCreated - Number of chunks created in this run
+   * @param {number} startTime - Start timestamp
+   * @param {string} [message] - Optional message
+   * @returns {Object}
+   */
+  _buildResult(processed, unchanged, skipped, chunksCreated, startTime, message) {
+    const vectorStore = this.cache.getVectorStore();
+    const totalTime = ((Date.now() - startTime) / 1000).toFixed(1);
+    const totalFiles = new Set(vectorStore.map(v => v.file)).size;
+    const totalChunks = vectorStore.length;
+
+    return {
+      skipped: false,
+      filesProcessed: processed,
+      chunksCreated,
+      totalFiles,
+      totalChunks,
+      duration: totalTime,
+      message: message || `Indexed ${processed} files (${chunksCreated} chunks) in ${totalTime}s`
+    };
   }
 
   /**
@@ -373,7 +502,7 @@ export class CodebaseIndexer {
     if (isGpuMode) {
       log.info(`GPU mode (${this.config.device}) - using batched processor`);
     } else if (useWorkers) {
-      await this.initializeWorkers();
+      await this.initializeWorkersOnce();
       log.info(`Multi-threaded mode: ${this.workerPool.workerCount} workers active`);
     } else if (onnxThreading) {
       log.info(`ONNX threading mode (${this.config.numThreads === 0 ? 'auto' : this.config.numThreads} threads)`);
@@ -417,6 +546,9 @@ export class CodebaseIndexer {
       } else {
         results = await this.processor.processChunks(allChunks);
       }
+      
+      // Track that workers were used in this run
+      this._useWorkersInCurrentRun = useWorkers;
 
       // Store results
       totalChunks += this._storeResults(results, allChunks);
@@ -447,24 +579,30 @@ export class CodebaseIndexer {
    * @returns {Promise<Array>}
    */
   async _chunkBatch(batch) {
-    const allChunks = [];
-    
-    for (const { file, content, hash } of batch) {
+    // Remove files from cache first (must be sequential for consistency)
+    for (const { file } of batch) {
       this.cache.removeFileFromStore(file);
-      const chunks = await smartChunk(content, file, this.config);
-      
-      for (const chunk of chunks) {
-        allChunks.push({
-          file,
-          text: chunk.text,
-          startLine: chunk.startLine,
-          endLine: chunk.endLine,
-          hash
-        });
-      }
     }
     
-    return allChunks;
+    // Parallel chunking with concurrency limit
+    const limit = pLimit(CHUNK_CONCURRENCY);
+    
+    const chunkResults = await Promise.all(
+      batch.map(({ file, content, hash }) =>
+        limit(async () => {
+          const chunks = await smartChunk(content, file, this.config);
+          return chunks.map(chunk => ({
+            file,
+            text: chunk.text,
+            startLine: chunk.startLine,
+            endLine: chunk.endLine,
+            hash
+          }));
+        })
+      )
+    );
+    
+    return chunkResults.flat();
   }
 
   /**

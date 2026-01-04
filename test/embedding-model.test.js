@@ -18,7 +18,8 @@ describe('Local Embedding Model', () => {
   let config;
   
   beforeAll(async () => {
-    config = await loadConfig();
+    const result = await loadConfig();
+    config = result.config;
     console.log(`[Test] Loading embedding model: ${config.embeddingModel}`);
     embedder = await pipeline('feature-extraction', config.embeddingModel);
     console.log('[Test] Embedding model loaded successfully');

@@ -8,6 +8,7 @@
 import { treeSitterPool, LANG_FAMILY } from "./tree-sitter-pool.js";
 import { estimateTokens } from "./tokenizer.js";
 import { createLogger } from "../utils/logger.js";
+import { MAX_AST_DEPTH } from "../core/constants.js";
 
 const log = createLogger('ASTChunker');
 
@@ -84,7 +85,6 @@ export async function astChunk(code, ext, options = {}) {
  * @param {number} depth - Current recursion depth (for stack overflow protection)
  * @private
  */
-const MAX_AST_DEPTH = 500; // Prevent stack overflow on deeply nested code
 
 function walkTree(node, code, chunkNodeTypes, chunks, family, depth = 0) {
   if (!node) return;

@@ -5,6 +5,13 @@ import { preprocessQuery, splitCodeIdentifiers, detectQueryIntent } from "./quer
 import { BM25, weightedScoreFusion } from "./bm25.js";
 import { searchLog as log } from "../utils/logger.js";
 import { rerankResults, isCrossEncoderReady } from "./cross-encoder.js";
+import {
+  MAX_QUERY_LENGTH,
+  SYMBOL_MATCH_BOOST,
+  DEFAULT_SEMANTIC_CANDIDATES,
+  QUERY_CACHE_DEFAULT_SIZE,
+  QUERY_CACHE_MAX_SIZE_BYTES
+} from "../core/constants.js";
 
 /**
  * Fix #5: Validate that a file path is safely within the search directory.
@@ -43,6 +50,7 @@ export class HybridSearch {
     this.lastVectorStoreSize = 0;
     this.queryCache = null;
     this.useQueryCache = true;
+    this._rebuildLock = null;  // Promise when BM25 rebuild is in progress
     
     // Now assign actual values
     this.processor = processor;  // EmbeddingProcessor instance
@@ -52,9 +60,10 @@ export class HybridSearch {
     this.lastVectorStoreSize = 0;  // Track for index rebuild
     
     // Query embedding cache with LRU eviction 
+    // Security: maxSize limits memory to prevent exhaustion (CWE-400)
     this.queryCache = new LRUCache({
-      max: config.queryCacheSize || 1000,        // Max entries
-      maxSize: 19 * 1024 * 1024,                  // 5MB max size (each embedding ~1.5KB)
+      max: config.queryCacheSize || QUERY_CACHE_DEFAULT_SIZE,        // Max entries
+      maxSize: QUERY_CACHE_MAX_SIZE_BYTES,                           // 5MB max size
       sizeCalculation: (value) => {
         // Estimate size based on embedding length (Float32Array = 4 bytes per element)
         return value.embedding?.length * 4 || value.vector?.length * 4 || 100;
@@ -67,54 +76,86 @@ export class HybridSearch {
   }
 
   /**
-   * Build/rebuild BM25 index if needed
+   * Build/rebuild BM25 index if needed.
+   * Uses a lock to prevent search operations from reading during rebuild.
+   * @returns {Promise<void>}
    */
-  ensureBM25Index() {
+  async ensureBM25Index() {
     const vectorStore = this.cache.getVectorStore();
     
     // Rebuild if store size changed (new chunks added/removed)
     if (!this.bm25 || vectorStore.length !== this.lastVectorStoreSize) {
-      this.bm25 = new BM25();
-      const documents = vectorStore.map(chunk => chunk.content);
-      this.bm25.index(documents);
-      this.lastVectorStoreSize = vectorStore.length;
+      // Create lock promise to block concurrent searches
+      let unlock;
+      this._rebuildLock = new Promise(resolve => { unlock = resolve; });
+      
+      try {
+        this.bm25 = new BM25();
+        const documents = vectorStore.map(chunk => chunk.content);
+        this.bm25.index(documents);
+        this.lastVectorStoreSize = vectorStore.length;
+      } finally {
+        // Always release lock, even on error
+        unlock();
+        this._rebuildLock = null;
+      }
     }
   }
 
-  async search(query, maxResults, options = {}) {
-    const startTime = Date.now();
-    
-    // Issue 5 Fix: Maximum query length to prevent DoS attacks
-    const MAX_QUERY_LENGTH = 10000;
-    
-    // Input validation
+  /**
+   * Wait for any in-progress BM25 rebuild to complete.
+   * Call this before performing search operations.
+   * @returns {Promise<void>}
+   */
+  async _waitForRebuild() {
+    if (this._rebuildLock) {
+      await this._rebuildLock;
+    }
+  }
+
+  /**
+   * Validates the search input query
+   * @param {string} query - The search query to validate
+   * @returns {{ valid: boolean, response?: object }} Validation result
+   */
+  _validateSearchInput(query) {
     if (!query || typeof query !== 'string' || !query.trim()) {
       return {
-        results: [],
-        message: "Please provide a search query.",
-        diagnostics: null
+        valid: false,
+        response: {
+          results: [],
+          message: "Please provide a search query.",
+          diagnostics: null
+        }
       };
     }
     
-    // Issue 5 Fix: Validate query length before processing
     if (query.length > MAX_QUERY_LENGTH) {
       return {
-        results: [],
-        message: `Query too long. Maximum length is ${MAX_QUERY_LENGTH} characters.`,
-        diagnostics: null
+        valid: false,
+        response: {
+          results: [],
+          message: `Query too long. Maximum length is ${MAX_QUERY_LENGTH} characters.`,
+          diagnostics: null
+        }
       };
     }
     
-    // Clamp maxResults to reasonable bounds
-    const max = Math.min(Math.max(1, maxResults || this.config.maxResults || 10), 100);
-    
+    return { valid: true };
+  }
+
+  /**
+   * Prepares the searchable store by filtering the vector store
+   * @param {object} options - Search options including fileTypes filter
+   * @returns {{ empty: boolean, searchableStore?: array, filteredCount?: number, chunkToIndex?: Map, message?: string }}
+   */
+  _prepareSearchableStore(options) {
     const vectorStore = this.cache.getVectorStore();
     
     if (vectorStore.length === 0) {
       return {
-        results: [],
-        message: "No code has been indexed yet. Please wait for initial indexing to complete.",
-        diagnostics: null
+        empty: true,
+        message: "No code has been indexed yet. Please wait for initial indexing to complete."
       };
     }
 
@@ -128,7 +169,6 @@ export class HybridSearch {
      * Fix #5: Filter out chunks with paths outside the search directory.
      * This prevents path traversal vulnerabilities where malicious or corrupted
      * cache entries could reference files outside the intended search scope.
-     * Validates that relative paths don't start with '..' and aren't absolute.
      */
     const searchDirectory = this.config.searchDirectory;
     let searchableStore = vectorStore.filter(chunk => 
@@ -151,22 +191,28 @@ export class HybridSearch {
 
     if (searchableStore.length === 0) {
       return {
-        results: [],
-        message: `No code found matching file types: ${options.fileTypes?.join(', ')}`,
-        diagnostics: null
+        empty: true,
+        message: `No code found matching file types: ${options.fileTypes?.join(', ')}`
       };
     }
 
-    // Ensure BM25 index is up to date
-    this.ensureBM25Index();
+    return {
+      empty: false,
+      searchableStore,
+      filteredCount,
+      chunkToIndex,
+      vectorStore
+    };
+  }
 
-    // === Query Intent Detection ===
-    const intentResult = detectQueryIntent(query);
-    const { adjustments } = intentResult;
-
-    // Preprocess query for better code search
-    const processedQuery = preprocessQuery(query, this.config);
-    
+  /**
+   * Performs semantic search using embeddings
+   * @param {string} query - The search query
+   * @param {string} processedQuery - The preprocessed query for embedding
+   * @param {array} indexMap - Array of {filteredIdx, originalIdx, chunk} mappings
+   * @returns {Promise<{results: array, queryVector: Float32Array, queryNorm: number}>}
+   */
+  async _performSemanticSearch(query, processedQuery, indexMap) {
     // Generate query embedding with preprocessed query (using cache if available)
     let queryVector = null;
     let queryNorm = null;
@@ -192,34 +238,26 @@ export class HybridSearch {
         this.queryCache.set(processedQuery, { vector: queryVector, norm: queryNorm });
       }
     }
-    
-    // Also prepare query terms for keyword matching
-    const queryTerms = splitCodeIdentifiers(query).split(/\s+/).filter(t => t.length > 2);
-
-    // === Fix #8: Pre-compute query lowercase (was repeated per chunk) ===
-    const lowerQuery = query.toLowerCase();
-
-    // Create index mapping using O(1) lookup (Fix #1)
-    const indexMap = searchableStore.map((chunk, filteredIdx) => {
-      const originalIdx = chunkToIndex.get(chunk);  // O(1) instead of O(n)!
-      return { filteredIdx, originalIdx, chunk };
-    });
-
-    // === Fix #2: Pre-build originalIdx → mapping Map ===
-    const origToMapping = new Map();
-    for (const m of indexMap) {
-      origToMapping.set(m.originalIdx, m);
-    }
 
     // === Stage 1: Semantic Search (using pre-computed norms for 30% speedup) ===
-    const semanticResults = indexMap.map(({ filteredIdx, originalIdx, chunk }) => {
+    const results = indexMap.map(({ filteredIdx, originalIdx, chunk }) => {
       // Use pre-computed norms if available, fallback to regular cosine
       const score = chunk.norm 
         ? cosineSimilarityWithNorm(queryVector, chunk.vector, queryNorm, chunk.norm)
         : cosineSimilarity(queryVector, chunk.vector);
       return { index: originalIdx, filteredIdx, score, semanticScore: score };
-    }).sort((a, b) => b.score - a.score).slice(0, 100);
+    }).sort((a, b) => b.score - a.score).slice(0, DEFAULT_SEMANTIC_CANDIDATES);
 
+    return { results, queryVector, queryNorm };
+  }
+
+  /**
+   * Performs BM25 keyword search
+   * @param {string} query - The search query
+   * @param {Map} origToMapping - Map of original index to mapping object
+   * @returns {{ results: array, bm25Results: array }}
+   */
+  _performBM25Search(query, origToMapping) {
     // === Stage 2: BM25 Keyword Search ===
     const bm25Results = this.bm25.search(query, 100);
     
@@ -231,13 +269,46 @@ export class HybridSearch {
         return { ...r, filteredIdx: mapping.filteredIdx, bm25Score: r.score };
       });
 
-    // === Stage 3: Intent-Aware Score Fusion ===
-    // Use the detected query intent to weight semantic vs BM25 results
-    // This makes exact identifier searches prioritize BM25, conceptual queries prioritize semantic
-    const semanticWeight = adjustments.semanticWeight;
+    return { results: bm25Filtered, bm25Results };
+  }
+
+  /**
+   * Computes symbol boost for a chunk based on query term matches
+   * @param {string[]} chunkSymbols - Array of symbol names in the chunk
+   * @param {string[]} queryTerms - Array of query terms to match against
+   * @returns {{ hasSymbolMatch: boolean, symbolBoost: number }}
+   */
+  _computeSymbolBoost(chunkSymbols, queryTerms) {
+    if (!chunkSymbols.length || !queryTerms.length) {
+      return { hasSymbolMatch: false, symbolBoost: 0 };
+    }
+
+    // Fast O(S × T) where S=symbols, T=queryTerms (typically <10 each)
+    for (const symbol of chunkSymbols) {
+      for (const term of queryTerms) {
+        if (symbol.includes(term) || term.includes(symbol)) {
+          return { hasSymbolMatch: true, symbolBoost: SYMBOL_MATCH_BOOST };
+        }
+      }
+    }
+
+    return { hasSymbolMatch: false, symbolBoost: 0 };
+  }
+
+  /**
+   * Fuses semantic and BM25 results with intent-aware scoring
+   * @param {array} semanticResults - Results from semantic search
+   * @param {array} bm25Filtered - Filtered BM25 results
+   * @param {array} bm25Results - Raw BM25 results for maxBM25 calculation
+   * @param {object} adjustments - Intent adjustments including semanticWeight and exactMatchBoost
+   * @param {object} context - Additional context {query, queryTerms, vectorStore, maxResults, intentResult}
+   * @returns {array} Fused and scored chunks
+   */
+  _fuseAndRankResults(semanticResults, bm25Filtered, bm25Results, adjustments, context) {
+    const { query, queryTerms, vectorStore, maxResults, intentResult } = context;
     
-    // weightedScoreFusion expects semantic results first, BM25 second
-    // semanticWeight is the weight for semantic (adjustments.semanticWeight from intent detection)
+    // === Stage 3: Intent-Aware Score Fusion ===
+    const semanticWeight = adjustments.semanticWeight;
     const fusedResults = weightedScoreFusion(semanticResults, bm25Filtered, semanticWeight);
 
     // === Fix #4: Pre-build score lookup Maps ===
@@ -252,6 +323,9 @@ export class HybridSearch {
     const maxBM25 = bm25Results.length > 0 
       ? Math.max(...bm25Results.map(r => r.score)) 
       : 0.001;
+
+    // === Fix #8: Pre-compute query lowercase (was repeated per chunk) ===
+    const lowerQuery = query.toLowerCase();
 
     // Get chunks and apply additional scoring boosts
     const scoredChunks = fusedResults.slice(0, maxResults * 2).map(({ index, score: rrfScore }) => {
@@ -279,22 +353,13 @@ export class HybridSearch {
       }
       
       // Symbol name matching boost (using pre-extracted symbols)
-      let hasSymbolMatch = false;
-      const chunkSymbols = chunk.symbols || [];  // Fallback for old cache entries
-      
-      // Fast O(S × T) where S=symbols, T=queryTerms (typically <10 each)
-      for (const symbol of chunkSymbols) {
-        for (const term of queryTerms) {
-          if (symbol.includes(term) || term.includes(symbol)) {
-            score += 0.02;
-            hasSymbolMatch = true;
-            if (!matchReasons.some(r => r.includes('symbol'))) {
-              matchReasons.push(`symbol match`);
-            }
-            break;
-          }
-        }
-        if (hasSymbolMatch) break;
+      const { hasSymbolMatch, symbolBoost } = this._computeSymbolBoost(
+        chunk.symbols || [],
+        queryTerms
+      );
+      if (hasSymbolMatch) {
+        score += symbolBoost;
+        matchReasons.push('symbol match');
       }
       
       // Build explanation (O(1) lookups via Maps)
@@ -322,8 +387,16 @@ export class HybridSearch {
     // Final sort
     scoredChunks.sort((a, b) => b.score - a.score);
     
-    // === Stage 4: Deduplication ===
-    // Remove overlapping chunks from same file (keep highest scoring)
+    return scoredChunks;
+  }
+
+  /**
+   * Removes overlapping chunks from the same file
+   * @param {array} scoredChunks - Array of scored chunks
+   * @param {number} maxResults - Maximum results to return
+   * @returns {array} Deduplicated results
+   */
+  _deduplicateResults(scoredChunks, maxResults) {
     const deduped = [];
     const seenRanges = new Map(); // file -> array of [start, end] ranges
     
@@ -344,9 +417,17 @@ export class HybridSearch {
       }
     }
     
-    const results = deduped;
+    return deduped;
+  }
 
-    // === Stage 5: Optional Cross-Encoder Reranking ===
+  /**
+   * Reranks results using cross-encoder if enabled
+   * @param {string} query - The search query
+   * @param {array} results - Results to rerank
+   * @param {number} maxResults - Maximum results to return
+   * @returns {Promise<{results: array, usedCrossEncoder: boolean, rerankTimeMs: number}>}
+   */
+  async _rerankWithCrossEncoder(query, results, maxResults) {
     let finalResults = results;
     let usedCrossEncoder = false;
     let rerankTimeMs = 0;
@@ -354,7 +435,7 @@ export class HybridSearch {
     if (this.config.useCrossEncoder && results.length > 1) {
       try {
         const rerankStart = Date.now();
-        finalResults = await rerankResults(query, results, max);
+        finalResults = await rerankResults(query, results, maxResults);
         rerankTimeMs = Date.now() - rerankStart;
         usedCrossEncoder = true;
         log.debug(`Cross-encoder reranked ${results.length} results in ${rerankTimeMs}ms`);
@@ -364,24 +445,152 @@ export class HybridSearch {
       }
     }
 
+    return { results: finalResults, usedCrossEncoder, rerankTimeMs };
+  }
+
+  /**
+   * Builds search diagnostics object
+   * @param {object} params - Diagnostic parameters
+   * @returns {object} Diagnostics object
+   */
+  _buildDiagnostics(params) {
+    const {
+      query, processedQuery, intentResult, searchableStoreLength,
+      filteredCount, searchTime, usedCrossEncoder, rerankTimeMs
+    } = params;
+    
+    return {
+      query,
+      processedQuery,
+      intent: intentResult.intent,
+      intentConfidence: intentResult.confidence,
+      chunksSearched: searchableStoreLength,
+      chunksFiltered: filteredCount,
+      searchTimeMs: searchTime,
+      queryCacheSize: this.queryCache.size,
+      usedCrossEncoder,
+      rerankTimeMs,
+      crossEncoderReady: isCrossEncoderReady()
+    };
+  }
+
+  /**
+   * Performs hybrid semantic + keyword search across the indexed codebase.
+   * 
+   * Combines embedding-based semantic search with BM25 keyword matching,
+   * using query intent detection to optimize ranking. Results are deduplicated
+   * and optionally reranked using a cross-encoder model.
+   * 
+   * @param {string} query - Natural language or code-like search query (max 1000 chars)
+   * @param {number} [maxResults=10] - Maximum number of results to return (clamped to 1-100)
+   * @param {Object} [options={}] - Search options
+   * @param {string[]} [options.fileTypes] - Filter by file extensions (e.g., ['.js', '.ts'])
+   * 
+   * @returns {Promise<{results: Object[], message: string|null, diagnostics: Object|null}>} Search response containing:
+   *   - `results`: Array of ranked code chunks with score, file path, line numbers, and content
+   *   - `message`: Error or informational message (null on success)
+   *   - `diagnostics`: Search performance metrics (timing, intent, cache stats)
+   * 
+   * @throws {AppError} When embedding generation fails or processor is unavailable
+   * 
+   * @example
+   * // Basic semantic search
+   * const { results } = await hybridSearch.search('authentication middleware', 5);
+   * results.forEach(r => console.log(`${r.file}:${r.startLine} - ${r.score}`));
+   * 
+   * @example
+   * // Search with file type filter
+   * const { results, diagnostics } = await hybridSearch.search(
+   *   'useEffect hook',
+   *   10,
+   *   { fileTypes: ['.tsx', '.jsx'] }
+   * );
+   * console.log(`Searched ${diagnostics.chunksSearched} chunks in ${diagnostics.searchTimeMs}ms`);
+   */
+  async search(query, maxResults, options = {}) {
+    const startTime = Date.now();
+    
+    // Step 1: Validation
+    const validationResult = this._validateSearchInput(query);
+    if (!validationResult.valid) {
+      return validationResult.response;
+    }
+    
+    // Clamp maxResults to reasonable bounds
+    const max = Math.min(Math.max(1, maxResults || this.config.maxResults || 10), 100);
+    
+    // Step 2: Prepare searchable store
+    const storeResult = this._prepareSearchableStore(options);
+    if (storeResult.empty) {
+      return { results: [], message: storeResult.message, diagnostics: null };
+    }
+    const { searchableStore, filteredCount, chunkToIndex, vectorStore } = storeResult;
+
+    // Wait for any in-progress rebuild to complete before searching
+    await this._waitForRebuild();
+    
+    // Ensure BM25 index is up to date
+    await this.ensureBM25Index();
+
+    // === Query Intent Detection ===
+    const intentResult = detectQueryIntent(query);
+    const { adjustments } = intentResult;
+
+    // Preprocess query for better code search
+    const processedQuery = preprocessQuery(query, this.config);
+    
+    // Also prepare query terms for keyword matching
+    const queryTerms = splitCodeIdentifiers(query).split(/\s+/).filter(t => t.length > 2);
+
+    // Create index mapping using O(1) lookup (Fix #1)
+    const indexMap = searchableStore.map((chunk, filteredIdx) => {
+      const originalIdx = chunkToIndex.get(chunk);  // O(1) instead of O(n)!
+      return { filteredIdx, originalIdx, chunk };
+    });
+
+    // === Fix #2: Pre-build originalIdx → mapping Map ===
+    const origToMapping = new Map();
+    for (const m of indexMap) {
+      origToMapping.set(m.originalIdx, m);
+    }
+
+    // Step 3 & 4: Run semantic and BM25 search in parallel for performance
+    const [semanticSearch, bm25Search] = await Promise.all([
+      this._performSemanticSearch(query, processedQuery, indexMap),
+      Promise.resolve(this._performBM25Search(query, origToMapping))
+    ]);
+    const semanticResults = semanticSearch.results;
+    const bm25Filtered = bm25Search.results;
+    const bm25Results = bm25Search.bm25Results;
+    
+    // Step 5: Fusion ranking
+    const scoredChunks = this._fuseAndRankResults(
+      semanticResults, bm25Filtered, bm25Results, adjustments,
+      { query, queryTerms, vectorStore, maxResults: max, intentResult }
+    );
+    
+    // Step 6: Deduplication
+    const dedupedResults = this._deduplicateResults(scoredChunks, max);
+    
+    // Step 7: Rerank with cross-encoder
+    const rerankResult = await this._rerankWithCrossEncoder(query, dedupedResults, max);
+    const finalResults = rerankResult.results;
+
     const searchTime = Date.now() - startTime;
 
     return { 
       results: finalResults, 
       message: null,
-      diagnostics: {
-        query: query,
-        processedQuery: processedQuery,
-        intent: intentResult.intent,
-        intentConfidence: intentResult.confidence,
-        chunksSearched: searchableStore.length,
-        chunksFiltered: filteredCount,
-        searchTimeMs: searchTime,
-        queryCacheSize: this.queryCache.size,
-        usedCrossEncoder,
-        rerankTimeMs,
-        crossEncoderReady: isCrossEncoderReady()
-      }
+      diagnostics: this._buildDiagnostics({
+        query,
+        processedQuery,
+        intentResult,
+        searchableStoreLength: searchableStore.length,
+        filteredCount,
+        searchTime,
+        usedCrossEncoder: rerankResult.usedCrossEncoder,
+        rerankTimeMs: rerankResult.rerankTimeMs
+      })
     };
   }
 

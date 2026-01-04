@@ -7,7 +7,16 @@ import { SYMBOL_PATTERNS, getPatternsForExtension } from "./symbol-patterns.js";
  * 
  * Fast lookup of functions, classes, and other named symbols.
  * Uses regex-based extraction for speed (no embedding required).
+ * 
+ * Security: Includes iteration limits and input validation to prevent
+ * CPU exhaustion attacks (CWE-400, CWE-20 mitigation)
  */
+
+// Security limits
+const MAX_QUERY_LENGTH = 200;
+const MAX_SYMBOLS_PER_FILE = 200;
+const MAX_TOTAL_SYMBOLS = 50000;
+const MAX_CONTENT_LENGTH = 100000;
 
 export class SymbolSearch {
   constructor(cache, config) {
@@ -19,6 +28,7 @@ export class SymbolSearch {
 
   /**
    * Build symbol index from vector store
+   * Security: Limited iteration prevents CPU exhaustion on large codebases
    */
   buildSymbolIndex() {
     const vectorStore = this.cache.getVectorStore();
@@ -29,13 +39,21 @@ export class SymbolSearch {
     }
 
     this.symbolIndex = new Map(); // symbol name -> array of locations
+    let totalSymbols = 0;
     
     for (let i = 0; i < vectorStore.length; i++) {
       const chunk = vectorStore[i];
+      
+      // Security: Skip very large content chunks
+      if (!chunk.content || chunk.content.length > MAX_CONTENT_LENGTH) {
+        continue;
+      }
+      
       const ext = path.extname(chunk.file).slice(1);
       
       // Get patterns for this file type
       const patterns = this.getPatternsForExt(ext);
+      let fileSymbolCount = 0;
       
       for (const pattern of patterns) {
         // Reset regex state
@@ -43,8 +61,13 @@ export class SymbolSearch {
         
         let match;
         while ((match = pattern.exec(chunk.content)) !== null) {
+          // Security: Limit symbols per file
+          if (fileSymbolCount >= MAX_SYMBOLS_PER_FILE) {
+            break;
+          }
+          
           const symbolName = match[1];
-          if (!symbolName || symbolName.length < 2) continue;
+          if (!symbolName || symbolName.length < 2 || symbolName.length > 100) continue;
           
           // Store symbol
           const key = symbolName.toLowerCase();
@@ -68,8 +91,20 @@ export class SymbolSearch {
               content: chunk.content,
               chunkIndex: i
             });
+            fileSymbolCount++;
+            totalSymbols++;
           }
         }
+        
+        // Security: Exit pattern loop if file limit reached
+        if (fileSymbolCount >= MAX_SYMBOLS_PER_FILE) {
+          break;
+        }
+      }
+      
+      // Security: Exit if total limit reached
+      if (totalSymbols >= MAX_TOTAL_SYMBOLS) {
+        break;
       }
     }
     
@@ -87,10 +122,24 @@ export class SymbolSearch {
    * @returns {Array<{name: string, file: string, startLine: number, endLine: number, content: string, matchType: string, score: number}>}
    */
   search(query, maxResults = 10) {
+    // Security: Validate and sanitize input (CWE-20)
+    if (!query || typeof query !== 'string') {
+      return [];
+    }
+    
+    // Truncate long queries
+    const sanitizedQuery = query.slice(0, MAX_QUERY_LENGTH).trim();
+    if (sanitizedQuery.length === 0) {
+      return [];
+    }
+    
+    // Clamp maxResults
+    const safeMaxResults = Math.max(1, Math.min(100, maxResults || 10));
+    
     this.buildSymbolIndex();
     
-    const queryLower = query.toLowerCase();
-    const queryTerms = splitCodeIdentifiers(query).split(/\s+/).filter(t => t.length > 1);
+    const queryLower = sanitizedQuery.toLowerCase();
+    const queryTerms = splitCodeIdentifiers(sanitizedQuery).split(/\s+/).filter(t => t.length > 1);
     
     const results = [];
     
@@ -139,7 +188,7 @@ export class SymbolSearch {
       return a.name.length - b.name.length;
     });
     
-    return results.slice(0, maxResults);
+    return results.slice(0, safeMaxResults);
   }
 
   formatResults(results) {

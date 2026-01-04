@@ -3,6 +3,7 @@
  * Smart Coding MCP Server Entry Point
  * 
  * Provides semantic code search capabilities via MCP protocol.
+ * Security: Includes rate limiting to prevent DoS (CWE-770)
  */
 
 // Suppress ONNX Runtime C++ logs
@@ -19,6 +20,7 @@ const packageJson = require("../package.json");
 
 // Import from new src structure
 import { loadConfig } from "./core/config.js";
+import { ErrorCodes, AppError, wrapError } from "./core/errors.js";
 import { createProcessor } from "./embedding/index.js";
 import { EmbeddingsCache } from "./core/cache.js";
 import { CodebaseIndexer } from "./indexing/indexer.js";
@@ -27,6 +29,105 @@ import { CacheClearer } from "./tools/clear-cache.js";
 import { SearchStats } from "./tools/search-stats.js";
 import { SymbolSearch } from "./search/symbol-search.js";
 import { serverLog, initLogging, getElapsed } from "./utils/logger.js";
+
+// ============================================================================
+// Security: Rate Limiting (CWE-770)
+// ============================================================================
+
+/**
+ * Simple sliding window rate limiter for DoS protection (CWE-770).
+ * 
+ * Implements a sliding window algorithm that tracks request timestamps
+ * and enforces a maximum request count within a configurable time window.
+ * Used to prevent abuse of search and indexing endpoints.
+ * 
+ * @class RateLimiter
+ * 
+ * @example
+ * // Create limiter allowing 100 requests per minute
+ * const limiter = new RateLimiter(100, 60000);
+ * 
+ * if (limiter.check()) {
+ *   // Process request
+ * } else {
+ *   // Return 429 Too Many Requests
+ * }
+ */
+class RateLimiter {
+  /**
+   * Creates a new rate limiter instance.
+   * 
+   * @param {number} [maxRequests=100] - Maximum requests allowed per window
+   * @param {number} [windowMs=60000] - Time window size in milliseconds
+   */
+  constructor(maxRequests = 100, windowMs = 60000) {
+    /** @type {number} Maximum requests allowed per window */
+    this.maxRequests = maxRequests;
+    /** @type {number} Window size in milliseconds */
+    this.windowMs = windowMs;
+    /** @type {number[]} Array of request timestamps within current window */
+    this.requests = [];
+  }
+
+  /**
+   * Checks if a request is allowed under the rate limit.
+   * 
+   * Implements sliding window: removes expired timestamps, checks capacity,
+   * and records the current request if allowed. This method should be called
+   * before processing each incoming request.
+   * 
+   * @returns {boolean} `true` if request is allowed, `false` if rate limited
+   * 
+   * @example
+   * if (!rateLimiter.check()) {
+   *   throw new AppError(ErrorCodes.RATE_LIMITED, 'Too many requests');
+   * }
+   * // Proceed with request handling
+   */
+  check() {
+    const now = Date.now();
+    const windowStart = now - this.windowMs;
+    
+    // Remove old requests outside window
+    this.requests = this.requests.filter(ts => ts > windowStart);
+    
+    // Check if under limit
+    if (this.requests.length >= this.maxRequests) {
+      return false;
+    }
+    
+    // Add current request
+    this.requests.push(now);
+    return true;
+  }
+
+  /**
+   * Gets the number of remaining requests allowed in the current window.
+   * 
+   * Useful for returning rate limit headers (e.g., `X-RateLimit-Remaining`)
+   * or for client-side throttling decisions.
+   * 
+   * @returns {number} Number of requests remaining (0 if limit reached)
+   * 
+   * @example
+   * const remaining = rateLimiter.remaining();
+   * res.setHeader('X-RateLimit-Remaining', remaining);
+   */
+  remaining() {
+    const now = Date.now();
+    const windowStart = now - this.windowMs;
+    this.requests = this.requests.filter(ts => ts > windowStart);
+    return Math.max(0, this.maxRequests - this.requests.length);
+  }
+}
+
+// Global rate limiters (100 requests/minute for search, 20/minute for indexing)
+const searchRateLimiter = new RateLimiter(100, 60000);
+const indexRateLimiter = new RateLimiter(20, 60000);
+
+// ============================================================================
+// Graceful Shutdown and State Management
+// ============================================================================
 
 // Graceful shutdown handling
 let isShuttingDown = false;
@@ -43,6 +144,9 @@ let indexingError = null;
 export function getIndexingState() {
   return { complete: indexingComplete, error: indexingError };
 }
+
+// Export RateLimiter for testing
+export { RateLimiter };
 
 async function gracefulShutdown(signal) {
   if (isShuttingDown) return;
@@ -150,7 +254,16 @@ async function initialize() {
   const initStart = Date.now();
   
   // Load configuration with workspace support
-  config = await loadConfig(workspaceDir);
+  const { config: loadedConfig, warnings } = await loadConfig(workspaceDir);
+  config = loadedConfig;
+  
+  // Log any configuration warnings
+  if (warnings.length > 0) {
+    for (const warning of warnings) {
+      serverLog.warn(`Config: ${warning}`);
+    }
+  }
+  
   initLogging(config);
   
   // Ensure search directory exists     
@@ -221,10 +334,29 @@ Returns: ranked code snippets with file locations and relevance scores.`,
       }
     },
     async ({ query, maxResults }) => {
-      const max = maxResults || config?.maxResults || 10;
-      const { results, message } = await hybridSearch.search(query, max);
-      const formatted = message || hybridSearch.formatResults(results);
-      return { content: [{ type: "text", text: formatted }] };
+      // Security: Rate limiting (CWE-770)
+      if (!searchRateLimiter.check()) {
+        const err = new AppError(ErrorCodes.RATE_LIMITED, 'Rate limit exceeded. Please wait before making more requests.');
+        serverLog.warn(`Rate limit exceeded for search (${searchRateLimiter.remaining()} remaining)`);
+        return { 
+          content: [{ type: "text", text: err.toUserMessage() }],
+          isError: true
+        };
+      }
+      
+      try {
+        const max = maxResults || config?.maxResults || 10;
+        const { results, message } = await hybridSearch.search(query, max);
+        const formatted = message || hybridSearch.formatResults(results);
+        return { content: [{ type: "text", text: formatted }] };
+      } catch (error) {
+        const appErr = wrapError(error, ErrorCodes.SEARCH_FAILED, `Search failed: ${error.message}`);
+        serverLog.error(`Search error: ${appErr.message}`);
+        return {
+          content: [{ type: "text", text: `❌ ${appErr.toUserMessage()}` }],
+          isError: true
+        };
+      }
     }
   );
 
@@ -251,9 +383,28 @@ Best for: finding specific named symbols, navigating to definitions.`,
       }
     },
     async ({ query, maxResults, symbolTypes }) => {
-      const results = await symbolSearch.search(query, maxResults || 10, symbolTypes);
-      const formatted = symbolSearch.formatResults(results);
-      return { content: [{ type: "text", text: formatted }] };
+      // Security: Rate limiting (CWE-770)
+      if (!searchRateLimiter.check()) {
+        const err = new AppError(ErrorCodes.RATE_LIMITED, 'Rate limit exceeded. Please wait before making more requests.');
+        serverLog.warn(`Rate limit exceeded for symbol search`);
+        return { 
+          content: [{ type: "text", text: err.toUserMessage() }],
+          isError: true
+        };
+      }
+      
+      try {
+        const results = await symbolSearch.search(query, maxResults || 10, symbolTypes);
+        const formatted = symbolSearch.formatResults(results);
+        return { content: [{ type: "text", text: formatted }] };
+      } catch (error) {
+        const appErr = wrapError(error, ErrorCodes.SEARCH_FAILED, `Symbol search failed: ${error.message}`);
+        serverLog.error(`Symbol search error: ${appErr.message}`);
+        return {
+          content: [{ type: "text", text: `❌ ${appErr.toUserMessage()}` }],
+          isError: true
+        };
+      }
     }
   );
 
@@ -273,30 +424,49 @@ Useful after large code changes or if the index seems out of date.`,
       }
     },
     async ({ force }) => {
-      const result = await indexer.indexAll(force || false);
-      
-      if (result?.skipped) {
-        return {
-          content: [{
-            type: "text",
-            text: `⏳ Indexing skipped: ${result.reason}\nPlease wait for the current indexing to complete.`
-          }]
+      // Security: Rate limiting for index operations (CWE-770)
+      if (!indexRateLimiter.check()) {
+        const err = new AppError(ErrorCodes.RATE_LIMITED, 'Rate limit exceeded. Please wait before triggering another reindex.');
+        serverLog.warn(`Rate limit exceeded for indexing`);
+        return { 
+          content: [{ type: "text", text: err.toUserMessage() }],
+          isError: true
         };
       }
       
-      return {
-        content: [{
-          type: "text",
-          text: `✅ Codebase reindexed successfully!\n\n` +
-            `📊 **Results:**\n` +
-            `- Files processed: ${result.filesProcessed}\n` +
-            `- Chunks created: ${result.chunksCreated}\n` +
-            `- Total files in index: ${result.totalFiles}\n` +
-            `- Total code chunks: ${result.totalChunks}\n` +
-            `- Duration: ${result.duration}s\n\n` +
-            `${result.message}`
-        }]
-      };
+      try {
+        const result = await indexer.indexAll(force || false);
+        
+        if (result?.skipped) {
+          return {
+            content: [{
+              type: "text",
+              text: `⏳ Indexing skipped: ${result.reason}\nPlease wait for the current indexing to complete.`
+            }]
+          };
+        }
+        
+        return {
+          content: [{
+            type: "text",
+            text: `✅ Codebase reindexed successfully!\n\n` +
+              `📊 **Results:**\n` +
+              `- Files processed: ${result.filesProcessed}\n` +
+              `- Chunks created: ${result.chunksCreated}\n` +
+              `- Total files in index: ${result.totalFiles}\n` +
+              `- Total code chunks: ${result.totalChunks}\n` +
+              `- Duration: ${result.duration}s\n\n` +
+              `${result.message}`
+          }]
+        };
+      } catch (error) {
+        const appErr = wrapError(error, ErrorCodes.INDEX_FAILED, `Indexing failed: ${error.message}`);
+        serverLog.error(`Indexing error: ${appErr.message}`);
+        return {
+          content: [{ type: "text", text: `❌ ${appErr.toUserMessage()}` }],
+          isError: true
+        };
+      }
     }
   );
 

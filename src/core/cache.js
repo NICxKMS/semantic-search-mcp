@@ -34,7 +34,7 @@ export class EmbeddingsCache {
     // Initialize serializer and WAL manager if caching is enabled
     if (config.enableCache && config.cacheDirectory) {
       const walPath = path.join(config.cacheDirectory, "embeddings.wal");
-      this.serializer = new CacheSerializer(config.cacheDirectory);
+      this.serializer = new CacheSerializer(config.cacheDirectory, config.searchDirectory);
       this.walManager = new WalManager(walPath, config.cacheDirectory);
       
       // Set up compaction callback

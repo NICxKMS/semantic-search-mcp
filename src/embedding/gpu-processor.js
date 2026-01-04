@@ -1,8 +1,91 @@
-import { EmbeddingProcessor } from './processor.js';
+import { EmbeddingProcessor, DeviceType } from './processor.js';
 import { gpuLog as log } from '../utils/logger.js';
 import { AsyncBatchQueue } from '../utils/async-queue.js';
 import path from 'path';
 import fs from 'fs/promises';
+
+/**
+ * Circuit breaker pattern for GPU operations
+ * States: CLOSED (normal) → OPEN (failing, use fallback) → HALF_OPEN (testing recovery)
+ */
+class CircuitBreaker {
+  constructor(options = {}) {
+    this.failureThreshold = options.threshold || 3;
+    this.resetTimeout = options.resetTimeout || 60000; // 1 minute
+    this.halfOpenMaxAttempts = options.halfOpenAttempts || 1;
+    
+    this.failures = 0;
+    this.successes = 0;
+    this.state = 'CLOSED';
+    this.lastFailureTime = null;
+    this.halfOpenAttempts = 0;
+  }
+  
+  async execute(operation, fallback) {
+    // Check if we should try to recover from OPEN state
+    if (this.state === 'OPEN') {
+      if (Date.now() - this.lastFailureTime > this.resetTimeout) {
+        this.state = 'HALF_OPEN';
+        this.halfOpenAttempts = 0;
+        log.info('Circuit breaker: HALF_OPEN (attempting recovery)');
+      } else {
+        return fallback();
+      }
+    }
+    
+    try {
+      const result = await operation();
+      this._recordSuccess();
+      return result;
+    } catch (err) {
+      this._recordFailure(err);
+      return fallback();
+    }
+  }
+  
+  _recordSuccess() {
+    if (this.state === 'HALF_OPEN') {
+      this.successes++;
+      if (this.successes >= this.halfOpenMaxAttempts) {
+        this.state = 'CLOSED';
+        this.failures = 0;
+        this.successes = 0;
+        log.info('Circuit breaker: CLOSED (recovered)');
+      }
+    } else {
+      // Decay failures on success
+      this.failures = Math.max(0, this.failures - 1);
+    }
+  }
+  
+  _recordFailure(err) {
+    this.failures++;
+    this.lastFailureTime = Date.now();
+    
+    if (this.state === 'HALF_OPEN') {
+      this.state = 'OPEN';
+      log.warn('Circuit breaker: OPEN (recovery failed)');
+    } else if (this.failures >= this.failureThreshold) {
+      this.state = 'OPEN';
+      log.warn(`Circuit breaker: OPEN after ${this.failures} failures - ${err.message}`);
+    }
+  }
+  
+  getState() {
+    return {
+      state: this.state,
+      failures: this.failures,
+      lastFailureTime: this.lastFailureTime
+    };
+  }
+  
+  reset() {
+    this.state = 'CLOSED';
+    this.failures = 0;
+    this.successes = 0;
+    this.lastFailureTime = null;
+  }
+}
 
 /**
  * GPU-based embedding processor using @huggingface/transformers
@@ -26,9 +109,9 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
     this.batchConcurrency = null;
     
     // Now assign actual values
-    this.device = config.device || 'dml';
+    this.device = config.device || DeviceType.GPU;
     this.deviceId = config.gpuId ?? 0;
-    this.dtype = config.dtype || (this.device === 'dml' ? 'fp16' : 'fp32');
+    this.dtype = config.dtype || (this.device === DeviceType.GPU ? 'fp16' : 'fp32');
     this.batchSize = config.embeddingBatchSize || 32;
     this.batchConcurrency = config.batchConcurrency || 3;
     
@@ -39,6 +122,64 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
      * @type {Promise<string|null>|null}
      */
     this._cacheDirectoryPromise = null;
+    
+    /**
+     * Circuit breaker for GPU stability
+     * Opens after consecutive failures and falls back to CPU processing
+     */
+    this.circuitBreaker = new CircuitBreaker({
+      threshold: config.gpuFailureThreshold || 3,
+      resetTimeout: config.gpuResetTimeout || 60000
+    });
+    
+    /**
+     * Lazy-loaded CPU fallback processor
+     * Only initialized when GPU failures trigger circuit breaker
+     * @type {import('./cpu-processor.js').CpuEmbeddingProcessor|null}
+     */
+    this.cpuFallback = null;
+    
+    /**
+     * Promise for CPU module pre-warming (background, best-effort)
+     * Started during GPU init to reduce fallback latency if GPU fails
+     * @type {Promise<void>|null}
+     */
+    this._cpuPrewarmPromise = null;
+  }
+
+  // ============ Initialization Override ============
+
+  /**
+   * Initialize the GPU processor with CPU pre-warming
+   * Starts CPU module loading in background to reduce fallback latency
+   * @returns {Promise<void>}
+   */
+  async initialize() {
+    // Start CPU pre-warm in background (don't await - best effort)
+    // This warms the module cache and WASM compile, reducing fallback latency by 2-3s
+    this._cpuPrewarmPromise = this._prewarmCpuFallback();
+    
+    // Call parent initialize (loads GPU model)
+    await super.initialize();
+  }
+
+  /**
+   * Pre-warm CPU fallback module in background
+   * Imports the CPU processor module to warm module cache and WASM compile
+   * Best-effort only - errors are silently ignored
+   * @private
+   * @returns {Promise<void>}
+   */
+  async _prewarmCpuFallback() {
+    try {
+      // Dynamic import warms the module cache and triggers WASM compilation
+      // We don't instantiate the processor - just loading the module helps
+      await import('./cpu-processor.js');
+      log.debug('CPU fallback module pre-warmed');
+    } catch {
+      // Pre-warm is best-effort - ignore any errors
+      // GPU init must not be affected by CPU pre-warm failures
+    }
   }
   
   /**
@@ -236,14 +377,17 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
     const targetDim = this.config.embeddingDimension;
     const results = [];
     
+    // Determine final vector dimension (with Matryoshka truncation if configured)
+    const useTruncation = targetDim && targetDim < embedDim;
+    const copyDim = useTruncation ? targetDim : embedDim;
+    
     for (let i = 0; i < texts.length; i++) {
-      const start = i * embedDim;
-      let vector = new Float32Array(output.data.slice(start, start + embedDim));
+      const srcStart = i * embedDim;
       
-      // Apply Matryoshka truncation if configured
-      if (targetDim && targetDim < embedDim) {
-        vector = this.truncateEmbedding(vector, targetDim);
-      }
+      // Use subarray() for zero-copy view, then set() for efficient copy
+      // This avoids slice()'s intermediate allocation and copies only what we need
+      const vector = new Float32Array(copyDim);
+      vector.set(output.data.subarray(srcStart, srcStart + copyDim));
       
       const norm = this.computeNorm(vector);
       results.push({ vector, norm });
@@ -327,17 +471,55 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
   }
 
   /**
-   * Process a single batch with fallback for failed batches 
+   * Process a single batch with circuit breaker protection
+   * Falls back to CPU when GPU fails repeatedly
    * @private
    */
   async _processSingleBatch(batch, batchNum, totalBatches) {
+    return this.circuitBreaker.execute(
+      () => this._gpuProcessBatch(batch, batchNum, totalBatches),
+      () => this._cpuFallbackBatch(batch, batchNum, totalBatches)
+    );
+  }
+
+  /**
+   * GPU batch processing - called by circuit breaker
+   * @private
+   */
+  async _gpuProcessBatch(batch, batchNum, totalBatches) {
     const texts = batch.map(c => c.text);
     
     try {
       return await this._processSingleBatchCore(batch, texts);
     } catch (batchError) {
+      // Try individual processing before declaring failure
       return await this._processSingleBatchFallback(batch, batchNum, totalBatches, batchError);
     }
+  }
+
+  /**
+   * CPU fallback batch processing - lazy initializes CPU processor
+   * @private
+   */
+  async _cpuFallbackBatch(batch, batchNum, totalBatches) {
+    // Lazy initialize CPU processor
+    if (!this.cpuFallback) {
+      const { CpuEmbeddingProcessor } = await import('./cpu-processor.js');
+      this.cpuFallback = new CpuEmbeddingProcessor(this.config);
+      await this.cpuFallback.initializeModel();
+      log.info('CPU fallback processor initialized');
+    }
+    
+    log.debug(`Batch ${batchNum}/${totalBatches}: using CPU fallback`);
+    return this.cpuFallback._processSingleBatch(batch, batchNum, totalBatches);
+  }
+
+  /**
+   * Get current circuit breaker state for monitoring
+   * @returns {{ state: string, failures: number, lastFailureTime: number|null }}
+   */
+  getCircuitState() {
+    return this.circuitBreaker.getState();
   }
 
   // ============ Metadata ============

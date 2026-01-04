@@ -220,6 +220,29 @@ Finds all try/catch blocks and error handling patterns.
 - No telemetry or analytics
 - Cache stored locally in `.workspace-semantic-index-cache/`
 
+## Security Features
+
+This MCP server includes comprehensive security measures:
+
+- **Rate Limiting**: Configurable request limits (100/min search, 20/min index)
+- **Path Traversal Protection**: All file paths validated before cache operations
+- **Input Validation**: Query length limits, symbol extraction bounds
+- **WASM Integrity**: Downloaded grammar files validated via magic bytes
+- **Log Sanitization**: Control characters stripped from log output
+- **Memory Limits**: Vector store capped at 100K vectors with FIFO eviction
+- **Circuit Breaker**: Automatic GPU→CPU fallback on repeated failures
+
+### Configuration
+
+Key environment variables for security and performance tuning:
+
+| Variable | Description |
+|----------|-------------|
+| `SMART_CODING_VERBOSE` | Enable detailed logging (exposes more info, disable in production) |
+| `SMART_CODING_WORKER_THREADS` | Control parallelism (`auto` or 1-32) |
+| `SMART_CODING_MAX_FILE_SIZE` | Maximum file size to index (default: 1MB) |
+| `SMART_CODING_BATCH_SIZE` | Files processed per batch (default: 100) |
+
 ## Technical Details
 
 **Embedding Model**: all-MiniLM-L6-v2 via transformers.js

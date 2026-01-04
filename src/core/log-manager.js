@@ -10,11 +10,15 @@
  * - Structured (JSON) & Pretty Printing modes
  * - Log Levels
  * - Robust Error Serialization
+ * - Security: Log injection prevention (CWE-117)
  * 
  * @module core/log-manager
  */
 
 import os from 'os';
+
+// Security: Max log message length to prevent memory exhaustion
+const MAX_LOG_MESSAGE_LENGTH = 10000;
 
 export const LogLevel = {
   DEBUG: 0,
@@ -98,7 +102,7 @@ class LogManager {
       return {
         ...data, // spread first so we can overwrite/normalize standard props
         name: data.name,
-        message: data.message,
+        message: this._sanitize(data.message),
         stack: data.stack,
         cause: data.cause ? this._serialize(data.cause) : undefined,
       };
@@ -106,13 +110,59 @@ class LogManager {
     return data;
   }
 
+  /**
+   * Sanitize log message to prevent log injection attacks (CWE-117, CWE-532)
+   * Removes/escapes control characters and terminal escape sequences
+   * @param {string} message - Raw log message
+   * @returns {string} Sanitized message
+   * @private
+   */
+  _sanitize(message) {
+    if (typeof message !== 'string') {
+      return String(message);
+    }
+    
+    // Truncate very long messages
+    const truncated = message.length > MAX_LOG_MESSAGE_LENGTH
+      ? message.slice(0, MAX_LOG_MESSAGE_LENGTH) + '...[truncated]'
+      : message;
+    
+    // Remove/escape dangerous characters:
+    // - \n, \r (log line injection)
+    // - \x1b (ANSI escape sequences)
+    // - \x00-\x08, \x0b-\x0c, \x0e-\x1f (control characters)
+    return truncated
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '?')  // Control chars → ?
+      .replace(/\x1b/g, '\\e')                         // Escape seq → \e
+      .replace(/\r?\n/g, ' | ');                       // Newlines → pipe separator
+  }
+
+  /**
+   * Resolve lazy arguments - functions are called, other values pass through.
+   * Enables lazy evaluation: logger.debug('tag', () => expensiveComputation())
+   * @param {*} arg - Value or function to resolve
+   * @returns {*} Resolved value
+   * @private
+   */
+  _resolveLazy(arg) {
+    return typeof arg === 'function' ? arg() : arg;
+  }
+
   _write(level, tag, message, data) {
     if (level < this.level) return;
 
+    // Resolve lazy arguments AFTER level check (the whole point of lazy eval)
+    const resolvedMessage = this._resolveLazy(message);
+    const resolvedData = this._resolveLazy(data);
+
+    // Security: Sanitize message to prevent log injection
+    const safeMessage = this._sanitize(resolvedMessage);
+    const safeTag = this._sanitize(tag);
+
     if (this.format === 'json') {
-      this._writeJson(level, tag, message, data);
+      this._writeJson(level, safeTag, safeMessage, data);
     } else {
-      this._writeText(level, tag, message, data);
+      this._writeText(level, safeTag, safeMessage, data);
     }
   }
 

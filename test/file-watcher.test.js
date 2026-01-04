@@ -32,7 +32,7 @@ describe('File Watcher (@parcel/watcher)', () => {
     await fs.writeFile(path.join(tempDir, 'initial.js'), 'const initial = true;');
     
     // Load config first to get processor
-    const loadedConfig = await loadConfig();
+    const { config: loadedConfig } = await loadConfig();
     processor = await getProcessor(loadedConfig);
   }, 120000);
 
@@ -45,7 +45,7 @@ describe('File Watcher (@parcel/watcher)', () => {
 
   beforeEach(async () => {
     // Create fresh config and cache for each test
-    const loadedConfig = await loadConfig();
+    const { config: loadedConfig } = await loadConfig();
     
     // Create mutable copy of config (loadConfig returns frozen object)
     config = { ...loadedConfig };

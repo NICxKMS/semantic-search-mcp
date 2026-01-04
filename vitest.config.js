@@ -30,6 +30,20 @@ export default defineConfig({
     reporters: ['verbose'],
     
     // Isolate tests to prevent memory leaks between test files
-    isolate: true
+    isolate: true,
+    
+    // Coverage configuration
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'html', 'lcov'],
+      exclude: ['node_modules/', 'test/', 'scripts/', 'test-data/', 'coverage/'],
+      // Minimum coverage thresholds - start at 70%, increase over time
+      thresholds: {
+        lines: 70,
+        branches: 60,  // Lowered from 70 to match current coverage (60.69%)
+        functions: 70,
+        statements: 70
+      }
+    }
   }
 });

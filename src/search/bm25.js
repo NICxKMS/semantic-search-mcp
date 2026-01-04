@@ -10,6 +10,8 @@
  * Combined with semantic search via Reciprocal Rank Fusion (RRF) for best results.
  */
 
+import { BM25_K1, BM25_B } from "../core/constants.js";
+
 /**
  * Tokenize code for BM25 indexing
  * Zero-allocation single-pass tokenizer for 3-5x faster performance
@@ -70,10 +72,10 @@ export function tokenize(text) {
  */
 export class BM25 {
   /**
-   * @param {number} k1 - Term frequency saturation parameter (default: 1.5)
-   * @param {number} b - Length normalization parameter (default: 0.75)
+   * @param {number} k1 - Term frequency saturation parameter (default: BM25_K1)
+   * @param {number} b - Length normalization parameter (default: BM25_B)
    */
-  constructor(k1 = 1.5, b = 0.75) {
+  constructor(k1 = BM25_K1, b = BM25_B) {
     this.k1 = k1;
     this.b = b;
     
@@ -81,8 +83,36 @@ export class BM25 {
     this.documents = [];          // Array of { tokens, length, originalIndex }
     this.docFrequency = new Map(); // term -> number of docs containing term
     this.indexMap = new Map();    // Issue 5: originalIndex -> array index for O(1) lookup
+    this.stringPool = new Map();  // String intern pool for memory deduplication
     this.avgDocLength = 0;
     this.totalDocs = 0;
+  }
+
+  /**
+   * Intern a string to deduplicate memory usage
+   * Common tokens like "function", "return", "const" are stored once
+   * @param {string} str - String to intern
+   * @returns {string} Interned string reference
+   */
+  _intern(str) {
+    let interned = this.stringPool.get(str);
+    if (!interned) {
+      this.stringPool.set(str, str);
+      interned = str;
+    }
+    return interned;
+  }
+
+  /**
+   * Intern all tokens in an array
+   * @param {string[]} tokens - Tokens to intern
+   * @returns {string[]} Interned tokens
+   */
+  _internTokens(tokens) {
+    for (let i = 0; i < tokens.length; i++) {
+      tokens[i] = this._intern(tokens[i]);
+    }
+    return tokens;
   }
 
   /**
@@ -93,11 +123,12 @@ export class BM25 {
     this.documents = [];
     this.docFrequency.clear();
     this.indexMap.clear();  // Issue 5: Clear index map on re-index
+    this.stringPool.clear(); // Clear intern pool on re-index
     
     let totalLength = 0;
     
     for (let i = 0; i < documents.length; i++) {
-      const tokens = tokenize(documents[i]);
+      const tokens = this._internTokens(tokenize(documents[i]));
       const tokenSet = new Set(tokens);
       
       // Pre-compute term frequency map at index time (40% faster search)
@@ -136,7 +167,7 @@ export class BM25 {
    * @param {number} originalIndex - Original index for this document
    */
   addDocument(text, originalIndex) {
-    const tokens = tokenize(text);
+    const tokens = this._internTokens(tokenize(text));
     const tokenSet = new Set(tokens);
     
     // Pre-compute term frequency map

@@ -9,6 +9,7 @@
  * - Score calculation
  */
 
+import path from 'path';
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { 
   createTestFixtures, 
@@ -134,7 +135,9 @@ describe('HybridSearch', () => {
       const formatted = fixtures.hybridSearch.formatResults(results);
       
       // Should not contain absolute paths in the output
-      expect(formatted).not.toContain(fixtures.config.searchDirectory);
+      // Must resolve searchDirectory since config may contain "." which appears in many places
+      const absoluteSearchDir = path.resolve(fixtures.config.searchDirectory);
+      expect(formatted).not.toContain(absoluteSearchDir);
     });
   });
 

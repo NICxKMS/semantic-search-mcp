@@ -4,11 +4,17 @@
  * Detects file changes using a two-phase hash strategy for optimal performance.
  * Phase 1: Quick hash using mtime+size (no file read)
  * Phase 2: Content hash (only if quick hash differs)
+ * 
+ * Security: Uses atomic file operations to prevent TOCTOU race conditions (CWE-367)
  */
 
 import fs from "fs/promises";
+import pLimit from "p-limit";
 import { hashContent } from "../utils/hash.js";
 import { indexerLog as log } from "../utils/logger.js";
+
+// Limit concurrent file handle operations to prevent EMFILE errors
+const FILE_HANDLE_CONCURRENCY = 50;
 
 /**
  * Detects file changes with minimal I/O using a two-phase hash strategy.
@@ -27,13 +33,17 @@ export class FileChangeDetector {
 
   /**
    * Check if a single file has changed using two-phase hash strategy.
+   * Security: Uses file handle to prevent TOCTOU race condition (CWE-367)
    * 
    * @param {string} file - Absolute file path
    * @returns {Promise<Object|null>} File info if changed, null if unchanged
    */
   async checkFile(file) {
+    let handle = null;
     try {
-      const stats = await fs.stat(file);
+      // Open file handle first for atomic stat+read (prevents TOCTOU)
+      handle = await fs.open(file, 'r');
+      const stats = await handle.stat();
       
       if (stats.isDirectory()) {
         return null;
@@ -52,9 +62,9 @@ export class FileChangeDetector {
         return null;
       }
       
-      // Phase 2: Need to read file for content hash
-      const content = await fs.readFile(file, "utf-8");
-      const contentHash = hashContent(content);
+      // Phase 2: Read file through handle for content hash (same file, no TOCTOU)
+      const buffer = await handle.readFile('utf-8');
+      const contentHash = hashContent(buffer);
       const fullHash = `${quickHash}:${contentHash}`;
       
       // Double-check: maybe content is same despite mtime change (e.g., git checkout)
@@ -67,9 +77,13 @@ export class FileChangeDetector {
         }
       }
       
-      return { file, content, hash: fullHash };
+      return { file, content: buffer, hash: fullHash };
     } catch {
       return null;
+    } finally {
+      if (handle) {
+        await handle.close().catch(() => {});
+      }
     }
   }
 
@@ -86,6 +100,7 @@ export class FileChangeDetector {
   /**
    * Filter a list of files to only those that have changed.
    * Uses batch processing for efficiency with large file sets.
+   * Security: Uses file handles to prevent TOCTOU race conditions (CWE-367)
    * 
    * @param {Array<string>} files - Array of file paths to check
    * @returns {Promise<Array<Object>>} Array of changed files with content and hash
@@ -97,14 +112,18 @@ export class FileChangeDetector {
 
     // Process in parallel batches for speed
     const BATCH_SIZE = 500;
+    const limit = pLimit(FILE_HANDLE_CONCURRENCY);
     
     for (let i = 0; i < files.length; i += BATCH_SIZE) {
       const batch = files.slice(i, i + BATCH_SIZE);
       
       const results = await Promise.all(
-        batch.map(async (file) => {
+        batch.map(file => limit(async () => {
+          let handle = null;
           try {
-            const stats = await fs.stat(file);
+            // Open file handle first for atomic stat+read (prevents TOCTOU)
+            handle = await fs.open(file, 'r');
+            const stats = await handle.stat();
             
             if (stats.isDirectory()) {
               return null;
@@ -125,8 +144,8 @@ export class FileChangeDetector {
               return null;
             }
             
-            // Phase 2: Need to read file for content hash
-            const content = await fs.readFile(file, "utf-8");
+            // Phase 2: Read through handle for content hash (same file, no TOCTOU)
+            const content = await handle.readFile('utf-8');
             const contentHash = hashContent(content);
             const fullHash = `${quickHash}:${contentHash}`;
             
@@ -145,8 +164,12 @@ export class FileChangeDetector {
           } catch {
             skippedCount.error++;
             return null;
+          } finally {
+            if (handle) {
+              await handle.close().catch(() => {});
+            }
           }
-        })
+        }))
       );
 
       for (const result of results) {

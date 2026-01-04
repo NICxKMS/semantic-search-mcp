@@ -4,9 +4,12 @@ import { GpuEmbeddingProcessor } from './gpu-processor.js';
 import { embeddingLog as log } from '../utils/logger.js';
 
 // Re-export classes for direct access if needed
-export { EmbeddingProcessor } from './processor.js';
+export { EmbeddingProcessor, DeviceType } from './processor.js';
 export { CpuEmbeddingProcessor } from './cpu-processor.js';
 export { GpuEmbeddingProcessor } from './gpu-processor.js';
+
+// Import DeviceType for internal use
+import { DeviceType } from './processor.js';
 
 /**
  * Factory function to create the appropriate embedding processor
@@ -17,16 +20,16 @@ export { GpuEmbeddingProcessor } from './gpu-processor.js';
  */
 export async function createProcessor(config) {
   // Resolve device (auto → dml or cpu)
-  const device = await resolveDevice(config.device || 'auto');
+  const device = await resolveDevice(config.device || DeviceType.AUTO);
   
   // Create a local config copy with resolved device (don't mutate frozen config)
   const resolvedConfig = { ...config, device };
   
-  log.info(`Creating ${device === 'cpu' ? 'CPU' : 'GPU'} processor...`);
+  log.info(`Creating ${device === DeviceType.CPU ? 'CPU' : 'GPU'} processor...`);
   
   // Create appropriate processor
   let processor;
-  if (device === 'cpu') {
+  if (device === DeviceType.CPU) {
     processor = new CpuEmbeddingProcessor(resolvedConfig);
   } else {
     processor = new GpuEmbeddingProcessor(resolvedConfig);

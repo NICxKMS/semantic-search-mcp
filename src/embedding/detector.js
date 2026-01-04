@@ -7,6 +7,7 @@
  */
 
 import { gpuLog as log } from "../utils/logger.js";
+import { DeviceType } from './processor.js';
 
 /**
  * Check if DirectML (Windows GPU) is available
@@ -29,23 +30,23 @@ async function isDmlAvailable() {
 export async function detectBestDevice() {
   if (await isDmlAvailable()) {
     log.info('DirectML detected - using Windows GPU acceleration');
-    return 'dml';
+    return DeviceType.GPU;
   }
   
   log.info('Using CPU');
-  return 'cpu';
+  return DeviceType.CPU;
 }
 
 /**
  * Validate device string
  */
 export function validateDevice(device) {
-  const validDevices = ['auto', 'dml', 'cpu'];
+  const validDevices = [DeviceType.AUTO, DeviceType.GPU, DeviceType.CPU];
   const normalized = String(device).toLowerCase().trim();
   
   if (normalized === 'webgpu' || normalized === 'cuda') {
     log.warn(`"${normalized}" not supported in Node.js, using "dml" for Windows GPU`);
-    return 'dml';
+    return DeviceType.GPU;
   }
   
   if (validDevices.includes(normalized)) {
@@ -53,7 +54,7 @@ export function validateDevice(device) {
   }
   
   log.warn(`Invalid device "${device}", falling back to "auto"`);
-  return 'auto';
+  return DeviceType.AUTO;
 }
 
 /**
@@ -62,7 +63,7 @@ export function validateDevice(device) {
 export async function resolveDevice(configuredDevice) {
   const device = validateDevice(configuredDevice);
   
-  if (device === 'auto') {
+  if (device === DeviceType.AUTO) {
     return await detectBestDevice();
   }
   
@@ -73,5 +74,5 @@ export async function resolveDevice(configuredDevice) {
  * Check if device is compatible with worker threads
  */
 export function isWorkerCompatible(device) {
-  return device === 'cpu';
+  return device === DeviceType.CPU;
 }

@@ -5,6 +5,39 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-01-04
+
+### Added
+- Rate limiting for search and index operations
+- Path traversal protection in cache serializer
+- WASM magic byte validation for grammar downloads
+- Log sanitization to prevent log injection
+- Circuit breaker pattern for GPU fallback
+- VectorStore memory limits (100K vectors max)
+- Error handling system with AppError and ErrorCodes
+- DeviceType enum for embedding processor
+- Initialization guards for embedding operations
+- CI/CD pipeline with GitHub Actions
+- Test coverage reporting
+
+### Changed
+- Refactored HybridSearch into smaller methods
+- Improved config validation with JSON schema
+- Worker pool now persists between index operations
+
+### Fixed
+- TOCTOU race condition in file change detection
+- Query cache memory limit (was hardcoded 19MB, now 5MB)
+- Symbol extraction iteration limits
+
+### Security
+- CVE: Path traversal (CWE-22) - FIXED
+- CVE: TOCTOU race (CWE-367) - FIXED
+- CVE: Log injection (CWE-117) - FIXED
+- CVE: Resource exhaustion (CWE-400) - FIXED
+
+---
+
 ## [2.0.0] - 2026-01-01
 
 ### ⚠️ BREAKING CHANGES

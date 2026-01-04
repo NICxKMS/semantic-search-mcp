@@ -11,12 +11,9 @@ import os from "os";
 import { Worker } from "worker_threads";
 import { fileURLToPath } from "url";
 import { indexerLog as log } from "../utils/logger.js";
+import { WORKER_INIT_TIMEOUT_MS, WORKER_BATCH_TIMEOUT_MS } from "../core/constants.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
-// Timeout constants (in milliseconds)
-const WORKER_INIT_TIMEOUT_MS = 120000;  // 2 minutes for worker initialization
-const WORKER_BATCH_TIMEOUT_MS = 300000; // 5 minutes per batch processing
 
 /**
  * Find worker.js file across different contexts (source, bundled, global install)

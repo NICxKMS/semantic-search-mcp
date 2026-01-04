@@ -4,8 +4,10 @@
  * Re-exports core infrastructure components.
  */
 
-export { loadConfig, getConfig, DEFAULT_CONFIG } from './config.js';
+export { loadConfig, getConfig, DEFAULT_CONFIG, SCHEMA } from './config.js';
 export { EmbeddingsCache } from './cache.js';
 export { WalManager, WAL_ENTRY_TYPES } from './wal-manager.js';
 export { CacheSerializer } from './cache-serializer.js';
 export { VectorStore } from './vector-store.js';
+export * from './constants.js';
+export { ErrorCodes, AppError, wrapError, isErrorCode } from './errors.js';

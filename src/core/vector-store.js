@@ -8,13 +8,14 @@
  */
 
 import { cacheLog as log } from "../utils/logger.js";
+import { DEFAULT_MAX_VECTORS, DEFAULT_EVICTION_RATIO } from "./constants.js";
 
 /**
  * Manages in-memory storage of embedding vectors with efficient file removal.
  * Uses a file index for O(1) chunk removal instead of O(n) filtering.
  */
 export class VectorStore {
-  constructor() {
+  constructor(options = {}) {
     // V8 optimization: Initialize ALL properties explicitly
     /** @type {object[]} Array of chunk objects with embeddings */
     this.vectors = [];
@@ -28,6 +29,13 @@ export class VectorStore {
      * @type {boolean}
      */
     this.needsCompaction = false;
+    
+    // Memory limits to prevent OOM on large codebases
+    /** @type {number} Maximum number of vectors in memory */
+    this.maxVectors = options.maxVectors || DEFAULT_MAX_VECTORS;
+    
+    /** @type {number} Ratio of vectors to evict when at capacity (0.1 = 10%) */
+    this.evictionRatio = options.evictionRatio || DEFAULT_EVICTION_RATIO;
   }
 
   /**
@@ -59,10 +67,16 @@ export class VectorStore {
 
   /**
    * Adds a chunk to the store and updates the file index.
+   * Triggers eviction if at capacity.
    * 
    * @param {object} chunk - Chunk object with file, vector, and metadata
    */
   add(chunk) {
+    // Check capacity before adding - evict oldest if full
+    if (this.vectors.length >= this.maxVectors) {
+      this._evictOldest();
+    }
+    
     const idx = this.vectors.length;
     this.vectors.push(chunk);
     
@@ -71,6 +85,40 @@ export class VectorStore {
       this.fileIndex.set(chunk.file, new Set());
     }
     this.fileIndex.get(chunk.file).add(idx);
+  }
+
+  /**
+   * Evicts oldest vectors using FIFO strategy when at capacity.
+   * Marks vectors as null to preserve index stability.
+   * @private
+   */
+  _evictOldest() {
+    const evictCount = Math.ceil(this.maxVectors * this.evictionRatio);
+    let evicted = 0;
+    
+    // Remove oldest vectors (FIFO - first added, first evicted)
+    // Skip already-null entries
+    for (let i = 0; i < this.vectors.length && evicted < evictCount; i++) {
+      const chunk = this.vectors[i];
+      if (chunk === null) continue;
+      
+      // Remove from fileIndex
+      const indices = this.fileIndex.get(chunk.file);
+      if (indices) {
+        indices.delete(i);
+        if (indices.size === 0) {
+          this.fileIndex.delete(chunk.file);
+        }
+      }
+      
+      this.vectors[i] = null; // Mark as evicted (don't splice - preserves indices)
+      evicted++;
+    }
+    
+    // Set compaction flag for next save
+    this.needsCompaction = true;
+    
+    log.info(`VectorStore: evicted ${evicted} oldest vectors (capacity: ${this.maxVectors})`);
   }
 
   /**
@@ -169,6 +217,36 @@ export class VectorStore {
     this.vectors = [];
     this.fileIndex.clear();
     this.needsCompaction = false;
+  }
+
+  /**
+   * Returns statistics about the vector store.
+   * 
+   * Provides insights into memory usage and vector storage efficiency,
+   * useful for monitoring and capacity planning.
+   * 
+   * @returns {{totalSlots: number, activeVectors: number, evictedSlots: number, maxVectors: number, utilizationPercent: number}} Stats object containing:
+   *   - `totalSlots`: Total array length including evicted (null) entries
+   *   - `activeVectors`: Count of non-null vectors currently stored
+   *   - `evictedSlots`: Number of slots marked as evicted (null)
+   *   - `maxVectors`: Maximum capacity before eviction triggers
+   *   - `utilizationPercent`: Percentage of capacity in use (0-100)
+   * 
+   * @example
+   * const store = new VectorStore({ maxVectors: 10000 });
+   * const stats = store.getStats();
+   * console.log(`Using ${stats.utilizationPercent}% of capacity`);
+   * // { totalSlots: 5000, activeVectors: 4800, evictedSlots: 200, maxVectors: 10000, utilizationPercent: 48 }
+   */
+  getStats() {
+    const activeCount = this.vectors.filter(v => v !== null).length;
+    return {
+      totalSlots: this.vectors.length,
+      activeVectors: activeCount,
+      evictedSlots: this.vectors.length - activeCount,
+      maxVectors: this.maxVectors,
+      utilizationPercent: Math.round((activeCount / this.maxVectors) * 100)
+    };
   }
 
   /**

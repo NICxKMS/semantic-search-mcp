@@ -6,6 +6,33 @@
 import { computeVectorNorm } from '../utils/vector-math.js';
 import { embeddingLog as log } from '../utils/logger.js';
 
+/**
+ * Device types for embedding processing.
+ * @readonly
+ * @enum {string}
+ */
+export const DeviceType = Object.freeze({
+  CPU: 'cpu',
+  GPU: 'dml',
+  AUTO: 'auto'
+});
+
+/**
+ * Module-level initialization state for EmbeddingProcessor instances
+ * Tracks whether any processor has been initialized
+ */
+let isModuleInitialized = false;
+
+/**
+ * Assert that a processor has been initialized
+ * @throws {Error} If no processor has been initialized
+ */
+function assertInitialized() {
+  if (!isModuleInitialized) {
+    throw new Error('EmbeddingProcessor not initialized. Call initialize() first.');
+  }
+}
+
 export class EmbeddingProcessor {
   constructor(config) {
     if (new.target === EmbeddingProcessor) {
@@ -49,6 +76,7 @@ export class EmbeddingProcessor {
     );
     
     this.initialized = true;
+    isModuleInitialized = true;
     
     // Log initialization (hook provides description)
     log.info(`[${this.getProcessorName()}] Initialized: ${this.getDescription()}`);
@@ -62,6 +90,7 @@ export class EmbeddingProcessor {
    * @returns {Promise<{vector: Float32Array, norm: number}>}
    */
   async embedSingle(text) {
+    assertInitialized();
     if (!this.initialized) throw new Error('Processor not initialized');
     
     const output = await this.embedder(text, { pooling: 'mean', normalize: true });
@@ -99,6 +128,7 @@ export class EmbeddingProcessor {
     }
     this.embedder = null;
     this.initialized = false;
+    isModuleInitialized = false;
     log.info(`[${this.getProcessorName()}] Disposed`);
   }
 

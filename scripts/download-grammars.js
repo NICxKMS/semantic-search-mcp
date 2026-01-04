@@ -13,6 +13,7 @@
  * - Fallback CDN (jsdelivr → unpkg)
  * - Parallel downloads (bounded concurrency)
  * - Retry with exponential backoff
+ * - Security: WASM magic number validation (CWE-918)
  *
  * Usage:
  *   node scripts/download-grammars.js           # Download all grammars
@@ -25,6 +26,7 @@
 import fs from "fs";
 import path from "path";
 import https from "https";
+import crypto from "crypto";
 import { fileURLToPath } from "url";
 import { createRequire } from "module";
 
@@ -39,6 +41,32 @@ import {
   getAllGrammarNames,
   getGrammarVersions,
 } from "../src/core/grammar-manifest.js";
+
+// Security: WASM magic bytes (0x00 0x61 0x73 0x6D = "\0asm")
+const WASM_MAGIC = Buffer.from([0x00, 0x61, 0x73, 0x6D]);
+
+/**
+ * Validate that a file is a valid WASM binary
+ * Security: Prevents supply chain attacks via tampered grammar files (CWE-918)
+ * @param {string} filePath - Path to the downloaded file
+ * @returns {{valid: boolean, error?: string}}
+ */
+function validateWasmFile(filePath) {
+  try {
+    const fd = fs.openSync(filePath, 'r');
+    const buffer = Buffer.alloc(4);
+    fs.readSync(fd, buffer, 0, 4, 0);
+    fs.closeSync(fd);
+    
+    if (!buffer.equals(WASM_MAGIC)) {
+      return { valid: false, error: 'Invalid WASM magic bytes - file may be corrupted or tampered' };
+    }
+    
+    return { valid: true };
+  } catch (err) {
+    return { valid: false, error: `Validation error: ${err.message}` };
+  }
+}
 
 /**
  * Find grammar directory - uses package installation directory for distribution
@@ -262,6 +290,20 @@ export async function downloadGrammar(name, options = {}) {
   const result = await downloadWithFallback(grammar, destPath);
 
   if (result.success) {
+    // Security: Validate WASM magic bytes (CWE-918)
+    const validation = validateWasmFile(destPath);
+    if (!validation.valid) {
+      try {
+        fs.unlinkSync(destPath);
+      } catch {
+        // Ignore cleanup errors
+      }
+      if (!silent) {
+        console.log(`\r[X] ${name}: ${validation.error}`);
+      }
+      return { name, status: "failed", error: validation.error };
+    }
+
     if (!silent) {
       console.log(`\r[OK] ${name}: Downloaded (${formatBytes(result.size)})`);
     }
