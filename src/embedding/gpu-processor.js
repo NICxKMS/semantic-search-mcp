@@ -138,6 +138,13 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
      * @type {import('./cpu-processor.js').CpuEmbeddingProcessor|null}
      */
     this.cpuFallback = null;
+
+    /**
+     * Concurrency guard for CPU fallback initialization
+     * Ensures only one initialize() runs even with concurrent fallback batches
+     * @type {Promise<void>|null}
+     */
+    this._cpuFallbackInitPromise = null;
     
     /**
      * Promise for CPU module pre-warming (background, best-effort)
@@ -501,20 +508,55 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
   }
 
   /**
+   * Ensure CPU fallback is initialized (concurrency-safe).
+   * Best-effort awaits CPU prewarm, then initializes CPU processor.
+   * @private
+   */
+  async _ensureCpuFallbackInitialized() {
+    if (this.cpuFallback?.initialized) return;
+
+    if (this._cpuFallbackInitPromise) {
+      await this._cpuFallbackInitPromise;
+      return;
+    }
+
+    this._cpuFallbackInitPromise = (async () => {
+      // Best-effort: wait for background prewarm to complete (or fail)
+      try {
+        await this._cpuPrewarmPromise;
+      } catch {
+        // ignore
+      }
+
+      if (!this.cpuFallback) {
+        const { CpuEmbeddingProcessor } = await import('./cpu-processor.js');
+        this.cpuFallback = new CpuEmbeddingProcessor(this.config);
+      }
+
+      await this.cpuFallback.initialize();
+      log.info('CPU fallback processor initialized');
+
+      // Fire-and-forget warmup (non-critical)
+      this.cpuFallback.warmup().catch((error) => {
+        log.warn('CPU fallback warmup failed (non-critical)', { error: error?.message || String(error) });
+      });
+    })();
+
+    try {
+      await this._cpuFallbackInitPromise;
+    } finally {
+      this._cpuFallbackInitPromise = null;
+    }
+  }
+
+  /**
    * CPU fallback batch processing - lazy initializes CPU processor
    * @private
    */
   async _cpuFallbackBatch(batch, batchNum, totalBatches) {
-    // Lazy initialize CPU processor
-    if (!this.cpuFallback) {
-      const { CpuEmbeddingProcessor } = await import('./cpu-processor.js');
-      this.cpuFallback = new CpuEmbeddingProcessor(this.config);
-      await this.cpuFallback.initializeModel();
-      log.info('CPU fallback processor initialized');
-    }
-    
+    await this._ensureCpuFallbackInitialized();
     log.debug(`Batch ${batchNum}/${totalBatches}: using CPU fallback`);
-    return this.cpuFallback._processSingleBatch(batch, batchNum, totalBatches);
+    return this.cpuFallback.processChunks(batch);
   }
 
   /**

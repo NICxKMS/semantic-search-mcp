@@ -86,18 +86,37 @@ export class WalManager {
     this.walEntryCount = 0;
     this.walSizeBytes = 0;
     this.pendingWalWrites = [];
-    
+
     /**
-     * Prevents fire-and-forget flushes by chaining all flush operations.
-     * @type {Promise<void>}
+     * Flush scheduling timer handle (coalesces many appends into one flush).
+     * @type {NodeJS.Timeout|null}
      */
-    this.flushPromise = Promise.resolve();
-    
+    this.flushTimer = null;
+
     /**
-     * Flag to prevent concurrent buffer swaps during flush.
+     * Delay for batching WAL flushes. 0 means "next timers phase".
+     * @type {number}
+     */
+    this.flushDelayMs = 0;
+
+    /**
+     * Cache directory creation is idempotent but can be expensive.
+     * Ensure it once per lifecycle (reset() clears this).
      * @type {boolean}
      */
-    this.isFlushing = false;
+    this.isCacheDirectoryEnsured = false;
+
+    /**
+     * In-flight cache directory ensure promise.
+     * @type {Promise<void>|null}
+     */
+    this.cacheDirectoryEnsurePromise = null;
+    
+    /**
+     * Promise for the currently running flush (single-flight).
+     * @type {Promise<void>|null}
+     */
+    this.flushPromise = null;
     
     /**
      * Compaction promise to prevent concurrent compaction.
@@ -112,6 +131,58 @@ export class WalManager {
      * @type {(() => Promise<void>)|null}
      */
     this.onCompactionNeeded = null;
+  }
+
+  /**
+   * Ensures the cache directory exists (cached).
+   */
+  async _ensureCacheDirectory() {
+    if (this.isCacheDirectoryEnsured) return;
+
+    if (!this.cacheDirectoryEnsurePromise) {
+      this.cacheDirectoryEnsurePromise = fs
+        .mkdir(this.cacheDirectory, { recursive: true })
+        .then(() => {
+          this.isCacheDirectoryEnsured = true;
+        })
+        .catch((error) => {
+          // Allow retry on next flush if creation fails
+          this.cacheDirectoryEnsurePromise = null;
+          throw error;
+        });
+    }
+
+    await this.cacheDirectoryEnsurePromise;
+  }
+
+  /**
+   * Backwards-compatible alias for cache directory ensure.
+   * @deprecated Prefer internal _ensureCacheDirectory().
+   */
+  async ensureCacheDirectory() {
+    return this._ensureCacheDirectory();
+  }
+
+  /**
+   * Schedules a flush once per tick/short interval to batch appends.
+   */
+  _scheduleFlush() {
+    if (!this.walPath) return;
+    if (this.flushTimer) return;
+
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = null;
+      // Fire-and-forget is safe: flush() is single-flight and drains the queue.
+      void this.flush();
+    }, this.flushDelayMs);
+  }
+
+  /**
+   * Backwards-compatible alias for flush scheduling.
+   * @deprecated Prefer internal _scheduleFlush().
+   */
+  scheduleFlush() {
+    return this._scheduleFlush();
   }
 
   /**
@@ -179,13 +250,9 @@ export class WalManager {
       this.pendingWalWrites.push(entryBuffer);
       this.walEntryCount++;
       this.walSizeBytes += entrySize;
-      
-      /**
-       * Chain flushes with queue promise to ensure sequential flushing.
-       * Previous code called flushWalAsync() fire-and-forget which could cause
-       * concurrent flushes and lost writes. Now we chain through flushPromise.
-       */
-      this.flushPromise = this.flushPromise.then(() => this.flush());
+
+      // Batch flush scheduling to reduce per-append I/O overhead
+      this._scheduleFlush();
       
       /**
        * Use compactionPromise pattern for atomic compaction scheduling.
@@ -206,38 +273,62 @@ export class WalManager {
   /**
    * Flushes pending WAL writes asynchronously.
    * 
-   * Uses isFlushing flag with check-and-set pattern to ensure
-   * atomic buffer swap. Without this, concurrent calls could both see
-   * pendingWalWrites with data, both take it, and race on the swap.
+    * Uses a single-flight promise and an atomic queue swap to ensure
+    * concurrent callers coalesce into one flush.
    */
   async flush() {
-    if (this.pendingWalWrites.length === 0 || !this.walPath) return;
-    
-    // Atomic check-and-set to prevent concurrent buffer swaps
-    if (this.isFlushing) return;
-    this.isFlushing = true;
-    
-    // Take pending writes atomically (now protected by isFlushing)
-    const writes = this.pendingWalWrites;
-    this.pendingWalWrites = [];
-    
-    try {
-      // Ensure cache directory exists before writing
-      await fs.mkdir(this.cacheDirectory, { recursive: true });
-      const combined = Buffer.concat(writes);
-      await fs.appendFile(this.walPath, combined);
-    } catch (error) {
-      // Silently ignore ENOENT - directory was likely deleted (e.g., during clear())
-      // Re-queue failed writes only if not ENOENT
-      if (error.code !== 'ENOENT') {
-        log.warn("Failed to flush WAL:", error.message);
-        this.pendingWalWrites = writes.concat(this.pendingWalWrites);
-      }
-      // For ENOENT, just discard the writes - they're for a cleared cache
-    } finally {
-      // Always reset flush flag to allow next flush
-      this.isFlushing = false;
+    if (!this.walPath) return;
+
+    // If a flush was scheduled, cancel it since we're flushing now.
+    if (this.flushTimer) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = null;
     }
+
+    // Single-flight: if a flush is already running, wait for it.
+    if (this.flushPromise) {
+      await this.flushPromise;
+      // If anything arrived while we were waiting, flush it as well.
+      if (this.pendingWalWrites.length === 0) return;
+    }
+
+    if (this.pendingWalWrites.length === 0) return;
+
+    this.flushPromise = (async () => {
+      while (this.pendingWalWrites.length > 0 && this.walPath) {
+        // Take pending writes atomically within this single flight.
+        const writes = this.pendingWalWrites;
+        this.pendingWalWrites = [];
+
+        try {
+          await this._ensureCacheDirectory();
+          const combined = Buffer.concat(writes);
+          await fs.appendFile(this.walPath, combined);
+        } catch (error) {
+          // Re-queue failed writes and exit; a later flush can retry.
+          // If the directory was deleted, reset ensure state so we can recreate it.
+          if (error?.code === "ENOENT") {
+            this.isCacheDirectoryEnsured = false;
+            this.cacheDirectoryEnsurePromise = null;
+          }
+
+          log.warn("Failed to flush WAL:", error.message);
+          this.pendingWalWrites = writes.concat(this.pendingWalWrites);
+
+          // Avoid a tight retry loop on repeated failures.
+          break;
+        }
+      }
+    })()
+      .catch((error) => {
+        // flush() has historically been best-effort; keep it non-throwing.
+        log.warn("WAL flush failed:", error.message);
+      })
+      .finally(() => {
+        this.flushPromise = null;
+      });
+
+    await this.flushPromise;
   }
 
   /**
@@ -248,6 +339,12 @@ export class WalManager {
     if (!this.walPath) return;
     
     try {
+      // Cancel any scheduled flush; clear() will manage I/O ordering.
+      if (this.flushTimer) {
+        clearTimeout(this.flushTimer);
+        this.flushTimer = null;
+      }
+
       // Flush any pending writes first
       await this.flush();
       
@@ -264,10 +361,15 @@ export class WalManager {
       checkpointBuffer.writeUInt32LE(crcValue, offset);
       
       // Truncate and write checkpoint
+      await this._ensureCacheDirectory();
       await fs.writeFile(this.walPath, checkpointBuffer);
       
       this.walEntryCount = 0;
       this.walSizeBytes = 0;
+
+      // Directory may be deleted externally; allow next flush to re-ensure.
+      this.isCacheDirectoryEnsured = false;
+      this.cacheDirectoryEnsurePromise = null;
       
       log.info("WAL cleared after snapshot");
     } catch (error) {
@@ -386,5 +488,13 @@ export class WalManager {
     this.walEntryCount = 0;
     this.walSizeBytes = 0;
     this.pendingWalWrites = [];
+
+    if (this.flushTimer) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+    }
+
+    this.isCacheDirectoryEnsured = false;
+    this.cacheDirectoryEnsurePromise = null;
   }
 }

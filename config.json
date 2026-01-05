@@ -1,5 +1,5 @@
 {
-  "searchDirectory": "./",
+  "searchDirectory": "./test-data",
   "fileExtensions": [
     "js",
     "ts",
@@ -48,7 +48,8 @@
     "coverage/",
     ".next/",
     "target/",
-    "vendor/"
+    "vendor/",
+    "docs"
   ],
   "smartIndexing": true,
   "chunkSize": 25,

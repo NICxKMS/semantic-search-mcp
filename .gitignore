@@ -9,3 +9,5 @@ dist/
 coverage
 archives
 # *.md
+scripts
+profiles

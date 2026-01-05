@@ -513,7 +513,7 @@ export class CodebaseIndexer {
     for (const cachedFile of cachedFiles) {
       if (!currentFilesSet.has(cachedFile)) {
         this.cache.removeFileFromStore(cachedFile);
-        this.changeDetector.deletdeleteHash(cachedFile);
+        this.changeDetector.deleteHash(cachedFile);
         prunedCount++;
       }
     }
