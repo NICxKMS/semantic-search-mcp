@@ -2,6 +2,8 @@
  * Core Module Index
  * 
  * Re-exports core infrastructure components.
+ * 
+ * @module core
  */
 
 export { loadConfig, getConfig, DEFAULT_CONFIG, SCHEMA } from './config.js';

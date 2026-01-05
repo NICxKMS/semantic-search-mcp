@@ -10,7 +10,6 @@ import { CacheClearer } from '../src/tools/clear-cache.js';
 import { HybridSearch } from '../src/search/hybrid-search.js';
 import { createProcessor } from '../src/embedding/index.js';
 import fs from 'fs/promises';
-import path from 'path';
 
 // Cached processor instance (shared across tests for speed)
 let sharedProcessor = null;
@@ -91,7 +90,7 @@ export async function cleanupFixtures(fixtures) {
 export async function clearTestCache(config) {
   try {
     await fs.rm(config.cacheDirectory, { recursive: true, force: true });
-  } catch (err) {
+  } catch {
     // Ignore if doesn't exist
   }
 }

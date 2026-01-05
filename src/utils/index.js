@@ -2,10 +2,13 @@
  * Utils Module Index
  * 
  * Re-exports all utility functions for convenient imports.
+ * 
+ * @module utils
  */
 
 export { cosineSimilarity, computeVectorNorm, cosineSimilarityWithNorm } from './vector-math.js';
 export { hashContent, streamHashFile } from './hash.js';
+export { fileExists, directoryExists } from './file-utils.js';
 export { 
   createLogger, 
   ProgressBar,

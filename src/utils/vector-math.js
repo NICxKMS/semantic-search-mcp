@@ -34,7 +34,7 @@ async function checkSimd() {
       log.info("SimSIMD JS fallback detected - using optimized JS instead (faster)");
       simdAvailable = false;
     }
-  } catch (e) {
+  } catch {
     log.info("SimSIMD not installed - using JS fallback");
     simdAvailable = false;
   }

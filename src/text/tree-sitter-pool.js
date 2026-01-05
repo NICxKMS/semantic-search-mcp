@@ -14,6 +14,7 @@ import fs from "fs";
 import { fileURLToPath } from "url";
 import { createRequire } from "module";
 import { createLogger } from "../utils/logger.js";
+import { fileExists } from "../utils/file-utils.js";
 
 // Import from single source of truth
 import {
@@ -146,7 +147,7 @@ class TreeSitterPool {
     const downloadPromise = (async () => {
       try {
         // Ensure grammars directory exists
-        if (!fs.existsSync(GRAMMAR_DIR)) {
+        if (!await fileExists(GRAMMAR_DIR)) {
           fs.mkdirSync(GRAMMAR_DIR, { recursive: true });
         }
         
@@ -238,7 +239,7 @@ class TreeSitterPool {
       const grammarPath = path.join(GRAMMAR_DIR, grammarFile);
       
       // Check if already exists
-      if (fs.existsSync(grammarPath)) {
+      if (await fileExists(grammarPath)) {
         try {
           const language = await Language.load(grammarPath);
           this._cacheLanguage(grammarFile, language);
@@ -251,7 +252,7 @@ class TreeSitterPool {
       
       // Download grammar
       try {
-        if (!fs.existsSync(GRAMMAR_DIR)) {
+        if (!await fileExists(GRAMMAR_DIR)) {
           fs.mkdirSync(GRAMMAR_DIR, { recursive: true });
         }
         
@@ -294,7 +295,7 @@ class TreeSitterPool {
       // WASM file is in the same directory
       const webTreeSitterMain = require.resolve("web-tree-sitter");
       const wasmPath = path.join(path.dirname(webTreeSitterMain), "web-tree-sitter.wasm");
-      if (fs.existsSync(wasmPath)) {
+      if (await fileExists(wasmPath)) {
         return wasmPath;
       }
     } catch {
@@ -310,13 +311,13 @@ class TreeSitterPool {
       "web-tree-sitter.wasm"
     );
     
-    if (fs.existsSync(nodeModulesPath)) {
+    if (await fileExists(nodeModulesPath)) {
       return nodeModulesPath;
     }
 
     // Fallback: grammars directory
     const grammarsDirPath = path.join(GRAMMAR_DIR, "web-tree-sitter.wasm");
-    if (fs.existsSync(grammarsDirPath)) {
+    if (await fileExists(grammarsDirPath)) {
       return grammarsDirPath;
     }
 
@@ -376,14 +377,14 @@ class TreeSitterPool {
     const grammarPath = path.join(GRAMMAR_DIR, grammarFile);
 
     // Check if grammar file exists - if not, try to download
-    if (!fs.existsSync(grammarPath)) {
+    if (!await fileExists(grammarPath)) {
       if (autoDownload && !this.unavailableGrammars.has(grammarFile)) {
         // BLOCKING download - wait for grammar before processing
         log.info(`Downloading grammar: ${grammarFile}`);
         
         try {
           // Ensure grammars directory exists
-          if (!fs.existsSync(GRAMMAR_DIR)) {
+          if (!await fileExists(GRAMMAR_DIR)) {
             fs.mkdirSync(GRAMMAR_DIR, { recursive: true });
           }
           
@@ -480,9 +481,9 @@ class TreeSitterPool {
   /**
    * Check if grammar file is available
    * @param {string} ext - File extension
-   * @returns {boolean}
+   * @returns {Promise<boolean>}
    */
-  hasGrammar(ext) {
+  async hasGrammar(ext) {
     const normalized = normalizeExtension(ext);
     if (!normalized) return false;
     
@@ -493,7 +494,7 @@ class TreeSitterPool {
     if (this.languages.has(grammarFile)) return true;
     
     const grammarPath = path.join(GRAMMAR_DIR, grammarFile);
-    return fs.existsSync(grammarPath);
+    return fileExists(grammarPath);
   }
 
   /**
@@ -533,15 +534,12 @@ export {
   getGrammarFileForExtension as GRAMMAR_MAP_LOOKUP,
 } from "../core/grammar-manifest.js";
 
-// Legacy exports for backwards compatibility (as constants derived from manifest)
-import { getAllSupportedExtensions } from "../core/grammar-manifest.js";
-
 // Build legacy-compatible objects from manifest
 const GRAMMAR_MAP = {};
 const LANG_FAMILY = {};
 const CHUNK_NODE_TYPES = {};
 
-for (const [name, grammar] of Object.entries(GRAMMAR_MANIFEST)) {
+for (const [_name, grammar] of Object.entries(GRAMMAR_MANIFEST)) {
   for (const ext of grammar.extensions) {
     GRAMMAR_MAP[ext] = grammar.file;
     LANG_FAMILY[ext] = grammar.family;

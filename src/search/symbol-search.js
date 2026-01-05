@@ -1,6 +1,6 @@
 import path from "path";
 import { splitCodeIdentifiers } from "./query-preprocessor.js";
-import { SYMBOL_PATTERNS, getPatternsForExtension } from "./symbol-patterns.js";
+import { getPatternsForExtension } from "./symbol-patterns.js";
 import {
   MAX_SYMBOL_QUERY_LENGTH_SEARCH,
   MAX_SYMBOLS_PER_FILE,
@@ -200,7 +200,7 @@ export class SymbolSearch {
       return "No symbols found matching your query.";
     }
 
-    return results.map((r, idx) => {
+    return results.map((r) => {
       const relPath = path.relative(this.config.searchDirectory, r.file);
       const matchBadge = r.matchType === 'exact' ? '✓ exact' : 
                          r.matchType === 'prefix' ? '~ prefix' : 
@@ -217,7 +217,7 @@ export class SymbolSearch {
 }
 
 // MCP Tool definition
-export function getToolDefinition(config) {
+export function getToolDefinition(_config) {
   return {
     name: "find_symbol",
     description: "Fast lookup of functions, classes, and other named code symbols. Use this when you know the exact or partial name of what you're looking for (e.g., 'getUserById', 'Auth', 'handle'). Faster than semantic search for name-based lookups.",

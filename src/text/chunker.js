@@ -11,6 +11,7 @@ import { estimateTokens, getChunkingParams } from "./tokenizer.js";
 import { getChunkingPattern } from "./patterns/chunking-patterns.js";
 import { astChunk } from "./ast-chunker.js";
 import { createLogger } from "../utils/logger.js";
+import { CHUNKING_SPLIT_THRESHOLD, CHUNKING_HEADER_LINES, CHUNKING_MAX_IMPORTS } from "../core/constants.js";
 
 const log = createLogger('Chunker');
 
@@ -103,11 +104,11 @@ function enrichChunkWithContext(chunk, file, content) {
   const basename = path.basename(file);
   contextLines.push(`// File: ${basename}`);
 
-  // Extract imports (first 30 lines)
-  const headerLines = content.split("\n").slice(0, 30);
+  // Extract imports (first CHUNKING_HEADER_LINES lines)
+  const headerLines = content.split("\n").slice(0, CHUNKING_HEADER_LINES);
   const imports = headerLines
     .filter(line => /^(import|from|require|use|using|package|#include)/.test(line.trim()))
-    .slice(0, 3);
+    .slice(0, CHUNKING_MAX_IMPORTS);
 
   if (imports.length > 0) {
     imports.forEach(i => contextLines.push(`// ${i.trim()}`));
@@ -185,7 +186,7 @@ function regexChunk(content, file, config) {
       currentChunk.length > MIN_LINES_BEFORE_SPLIT;
 
     // Split if we exceed limit OR at a good split point when near limit
-    const shouldSplit = wouldExceedLimit || (isNaturalBoundary && currentTokenCount > targetTokens * 0.6);
+    const shouldSplit = wouldExceedLimit || (isNaturalBoundary && currentTokenCount > targetTokens * CHUNKING_SPLIT_THRESHOLD);
 
     if (shouldSplit && currentChunk.length > 0) {
       const chunkText = currentChunk.join("\n");

@@ -23,7 +23,6 @@ export class SearchStats {
     
     for (const chunk of vectorStore) {
       // Count chunks per file
-      const fileName = path.basename(chunk.file);
       fileStats.set(chunk.file, (fileStats.get(chunk.file) || 0) + 1);
       
       // Count chunks per extension
@@ -109,7 +108,7 @@ export class SearchStats {
 }
 
 // MCP Tool definition
-export function getToolDefinition(config) {
+export function getToolDefinition(_config) {
   return {
     name: "search_stats",
     description: "Returns statistics about the indexed codebase including chunk counts, file distribution, memory usage, and current configuration. Useful for debugging and understanding search behavior.",

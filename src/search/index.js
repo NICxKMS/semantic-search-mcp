@@ -2,6 +2,8 @@
  * Search Module Index
  * 
  * Re-exports all search-related utilities.
+ * 
+ * @module search
  */
 
 export { HybridSearch, getToolDefinition as getHybridSearchToolDef, handleToolCall as handleHybridSearchTool } from './hybrid-search.js';

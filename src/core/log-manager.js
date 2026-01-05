@@ -12,10 +12,20 @@
  * - Robust Error Serialization
  * - Security: Log injection prevention (CWE-117)
  * 
+ * Standard Logging Tags:
+ * - 'Server'    - Main MCP server operations
+ * - 'Indexer'   - File indexing operations  
+ * - 'Cache'     - Cache read/write
+ * - 'GPU'       - GPU embedding operations
+ * - 'Embedding' - Embedding processor operations
+ * - 'Search'    - Search query operations
+ * - 'WAL'       - Write-ahead log operations
+ * - 'Config'    - Configuration loading
+ * - 'Shutdown'  - Graceful shutdown
+ * - 'Detector'  - Device detection
+ * 
  * @module core/log-manager
  */
-
-import os from 'os';
 
 // Security: Max log message length to prevent memory exhaustion
 const MAX_LOG_MESSAGE_LENGTH = 10000;
@@ -35,24 +45,6 @@ const LOG_LEVEL_NAMES = {
   [LogLevel.SUCCESS]: 'OK   ',
   [LogLevel.WARN]: 'WARN ',
   [LogLevel.ERROR]: 'ERROR'
-};
-
-// Visual indicators for quick status recognition (TTY vs ASCII fallback)
-const INDICATORS = {
-  tty: {
-    [LogLevel.DEBUG]: '🔍',
-    [LogLevel.INFO]: 'ℹ️ ',
-    [LogLevel.SUCCESS]: '✅',
-    [LogLevel.WARN]: '⚠️ ',
-    [LogLevel.ERROR]: '❌'
-  },
-  ascii: {
-    [LogLevel.DEBUG]: '[?]',
-    [LogLevel.INFO]: '[i]',
-    [LogLevel.SUCCESS]: '[+]',
-    [LogLevel.WARN]: '[!]',
-    [LogLevel.ERROR]: '[X]'
-  }
 };
 
 const COLORS = {
@@ -132,8 +124,8 @@ class LogManager {
     // - \x1b (ANSI escape sequences)
     // - \x00-\x08, \x0b-\x0c, \x0e-\x1f (control characters)
     return truncated
-      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '?')  // Control chars → ?
-      .replace(/\x1b/g, '\\e')                         // Escape seq → \e
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '?')  // eslint-disable-line no-control-regex -- Control chars → ?
+      .replace(/\x1b/g, '\\e')                         // eslint-disable-line no-control-regex -- Escape seq → \e
       .replace(/\r?\n/g, ' | ');                       // Newlines → pipe separator
   }
 
@@ -153,7 +145,6 @@ class LogManager {
 
     // Resolve lazy arguments AFTER level check (the whole point of lazy eval)
     const resolvedMessage = this._resolveLazy(message);
-    const resolvedData = this._resolveLazy(data);
 
     // Security: Sanitize message to prevent log injection
     const safeMessage = this._sanitize(resolvedMessage);
@@ -202,7 +193,7 @@ class LogManager {
              }
              return v;
           })}${COLORS.reset}`;
-        } catch (e) {
+        } catch {
           line += ` ${COLORS.dim}[Circular]${COLORS.reset}`;
         }
       } else {

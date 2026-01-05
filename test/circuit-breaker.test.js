@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { CircuitBreaker } from '../src/embedding/gpu-processor.js';
+import { CircuitBreaker, CircuitState, CIRCUIT_BREAKER_DEFAULTS } from '../src/embedding/circuit-breaker.js';
 
 describe('CircuitBreaker', () => {
   let breaker;

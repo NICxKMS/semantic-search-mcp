@@ -30,7 +30,7 @@ const YIELD_INTERVAL = STREAMING_YIELD_INTERVAL;
 
 // Security: Dangerous path patterns (checked regardless of project root)
 const DANGEROUS_PATH_PATTERNS = [
-  /[\x00-\x1f]/,             // Control characters (null bytes, etc.)
+  /[\x00-\x1f]/,             // eslint-disable-line no-control-regex -- Control characters (null bytes, etc.)
 ];
 
 /**
@@ -169,7 +169,7 @@ export class CacheSerializer {
       }
     } else {
       // No project root set - check for explicit traversal patterns in the path itself
-      if (/\.\.[\\\/]/.test(filePath) || filePath === '..') {
+      if (/\.\.[/\\]/.test(filePath) || filePath === '..') {
         this._log('warn', `Security: Rejected path with traversal: ${filePath.slice(0, 50)}...`);
         return false;
       }

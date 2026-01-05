@@ -6,14 +6,13 @@
  * - BM25 indexing and scoring
  * - Search functionality and result ordering
  * - Incremental updates (add/remove documents)
- * - Fusion functions (RRF and weighted score)
+ * - Fusion functions (weighted score)
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import { 
   BM25, 
   tokenize, 
-  reciprocalRankFusion,
   weightedScoreFusion 
 } from '../src/search/bm25.js';
 
@@ -605,79 +604,6 @@ describe('BM25', () => {
         // Rare terms have higher IDF, so should score higher
         expect(rareScore).toBeGreaterThan(commonScore);
       });
-    });
-  });
-
-  describe('reciprocalRankFusion()', () => {
-    it('should combine multiple rankings', () => {
-      const ranking1 = [
-        { index: 0, score: 0.9 },
-        { index: 1, score: 0.8 },
-        { index: 2, score: 0.7 },
-      ];
-      const ranking2 = [
-        { index: 1, score: 0.95 },
-        { index: 2, score: 0.85 },
-        { index: 0, score: 0.75 },
-      ];
-      
-      // Suppress deprecation warning for test
-      const originalWarn = console.warn;
-      console.warn = () => {};
-      
-      const fused = reciprocalRankFusion([ranking1, ranking2]);
-      
-      console.warn = originalWarn;
-      
-      expect(fused.length).toBe(3);
-    });
-
-    it('should return results sorted by fused score', () => {
-      const ranking1 = [
-        { index: 0, score: 0.9 },
-        { index: 1, score: 0.5 },
-      ];
-      const ranking2 = [
-        { index: 0, score: 0.9 },
-        { index: 1, score: 0.5 },
-      ];
-      
-      const originalWarn = console.warn;
-      console.warn = () => {};
-      
-      const fused = reciprocalRankFusion([ranking1, ranking2]);
-      
-      console.warn = originalWarn;
-      
-      for (let i = 1; i < fused.length; i++) {
-        expect(fused[i - 1].score).toBeGreaterThanOrEqual(fused[i].score);
-      }
-    });
-
-    it('should use custom k parameter', () => {
-      const ranking1 = [{ index: 0, score: 1 }];
-      
-      const originalWarn = console.warn;
-      console.warn = () => {};
-      
-      const fusedDefault = reciprocalRankFusion([ranking1], 60);
-      const fusedCustom = reciprocalRankFusion([ranking1], 10);
-      
-      console.warn = originalWarn;
-      
-      // Different k values produce different scores
-      expect(fusedDefault[0].score).not.toBe(fusedCustom[0].score);
-    });
-
-    it('should handle empty rankings', () => {
-      const originalWarn = console.warn;
-      console.warn = () => {};
-      
-      const fused = reciprocalRankFusion([[], []]);
-      
-      console.warn = originalWarn;
-      
-      expect(fused).toEqual([]);
     });
   });
 

@@ -210,19 +210,19 @@ export class EmbeddingProcessor {
 
   /**
    * Embed multiple texts
-   * @param {string[]} texts
+   * @param {string[]} _texts
    * @returns {Promise<Array<{vector: Float32Array, norm: number}>>}
    */
-  async embedBatch(texts) {
+  async embedBatch(_texts) {
     throw new Error('Method embedBatch() must be implemented');
   }
 
   /**
    * Process chunks with optimal strategy for this processor
-   * @param {Array<{text: string, file: string, startLine: number, endLine: number}>} chunks
+   * @param {Array<{text: string, file: string, startLine: number, endLine: number}>} _chunks
    * @returns {Promise<Array<{file, startLine, endLine, content, vector, norm, success, error?}>>}
    */
-  async processChunks(chunks) {
+  async processChunks(_chunks) {
     throw new Error('Method processChunks() must be implemented');
   }
 
@@ -263,9 +263,9 @@ export class EmbeddingProcessor {
   /**
    * Configure environment before pipeline creation
    * Override to set device-specific env options (e.g., ONNX threads, ORT_LOGGING_LEVEL)
-   * @param {object} env - The transformers environment object
+   * @param {object} _env - The transformers environment object
    */
-  configureEnvironment(env) {
+  configureEnvironment(_env) {
     // Default: no additional configuration
   }
 

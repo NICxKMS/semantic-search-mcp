@@ -5,7 +5,7 @@
  * Identifies functions, classes, methods and other structural elements.
  */
 
-import { treeSitterPool, LANG_FAMILY } from "./tree-sitter-pool.js";
+import { treeSitterPool } from "./tree-sitter-pool.js";
 import { estimateTokens } from "./tokenizer.js";
 import { createLogger } from "../utils/logger.js";
 import { MAX_AST_DEPTH, MAX_PARENT_ITERATIONS, DEFAULT_TARGET_TOKENS } from "../core/constants.js";

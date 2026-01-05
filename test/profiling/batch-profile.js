@@ -13,7 +13,6 @@
  *   node test/profiling/batch-profile.js
  */
 
-import { performance } from 'perf_hooks';
 import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -172,7 +171,7 @@ async function collectChunks(config) {
           estimatedTokens: estimateTokenCount(chunk.text)
         });
       }
-    } catch (err) {
+    } catch {
       // Skip unreadable files
     }
   }

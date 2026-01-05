@@ -82,7 +82,7 @@ export const CHUNKING_PATTERNS = {
   svg: /^(<svg|<g|<path|<defs|<symbol)\b/,
   
   // Config files
-  json: /^(\s*"[\w-]+"\s*:\s*[\[{])/,
+  json: /^(\s*"[\w-]+"\s*:\s*[[{])/,
   yaml: /^(\w[\w-]*:\s*[|>]?$|\w[\w-]*:\s*$)/,
   yml: /^(\w[\w-]*:\s*[|>]?$|\w[\w-]*:\s*$)/,
   toml: /^(\[\[?\w+\]?\]?|\w+\s*=)/,

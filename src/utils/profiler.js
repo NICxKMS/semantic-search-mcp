@@ -404,7 +404,6 @@ export class Profiler {
     
     const lines = [];
     const border = '='.repeat(95);
-    const thinBorder = '-'.repeat(95);
     
     lines.push(`+${border}+`);
     lines.push(`| ${'PERFORMANCE PROFILE REPORT'.padStart(54).padEnd(93)} |`);
@@ -495,7 +494,7 @@ export class Profiler {
       };
     }
     
-    const checkpoints = this.checkpoints.map((cp, i) => ({
+    const checkpoints = this.checkpoints.map((cp) => ({
       name: cp.name,
       offsetNs: Number(cp.timestamp - this.startTime),
       offsetMs: Number(cp.timestamp - this.startTime) / 1000000,

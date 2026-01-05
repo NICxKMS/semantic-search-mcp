@@ -1,3 +1,12 @@
+/**
+ * Embedding Module Index
+ * 
+ * Factory and processor exports for embedding generation.
+ * Supports CPU and GPU (DirectML) backends with automatic fallback.
+ * 
+ * @module embedding
+ */
+
 import { resolveDevice } from './detector.js';
 import { CpuEmbeddingProcessor } from './cpu-processor.js';
 import { GpuEmbeddingProcessor } from './gpu-processor.js';
@@ -12,6 +21,9 @@ export { GpuEmbeddingProcessor } from './gpu-processor.js';
 export { TokenizationStage } from './tokenization-stage.js';
 export { InferenceStage } from './inference-stage.js';
 export { PipelineCoordinator } from './pipeline-coordinator.js';
+
+// Circuit breaker for fault tolerance
+export { CircuitBreaker, CircuitState, CIRCUIT_BREAKER_DEFAULTS } from './circuit-breaker.js';
 
 // Import DeviceType for internal use
 import { DeviceType } from './processor.js';

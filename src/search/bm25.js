@@ -321,36 +321,6 @@ export class BM25 {
 }
 
 /**
- * Reciprocal Rank Fusion (RRF) to combine multiple rankings
- * 
- * @deprecated Since v1.0.0 - Use weightedScoreFusion instead for intent-aware score fusion.
- *             This function is kept for backward compatibility but may be removed in v2.0.0.
- *             Migration: Replace `reciprocalRankFusion([semanticResults, bm25Results])` with
- *             `weightedScoreFusion(semanticResults, bm25Results, 0.6)`.
- * 
- * @param {Array<Array<{index: number, score: number}>>} rankings - Multiple ranked lists
- * @param {number} k - RRF constant (default: 60)
- * @returns {Array<{index: number, score: number}>} Fused ranking
- */
-export function reciprocalRankFusion(rankings, k = 60) {
-  // Issue 6 Fix: Clear deprecation notice - kept for backward compatibility
-  console.warn('[BM25] reciprocalRankFusion is deprecated, use weightedScoreFusion instead');
-  const scores = new Map();
-  
-  for (const ranking of rankings) {
-    for (let rank = 0; rank < ranking.length; rank++) {
-      const { index } = ranking[rank];
-      const rrfScore = 1 / (k + rank + 1);
-      scores.set(index, (scores.get(index) || 0) + rrfScore);
-    }
-  }
-  
-  return Array.from(scores.entries())
-    .map(([index, score]) => ({ index, score }))
-    .sort((a, b) => b.score - a.score);
-}
-
-/**
  * Weighted score fusion (alternative to RRF)
  * @param {Array<{index: number, score: number}>} semanticResults - Semantic search results
  * @param {Array<{index: number, score: number}>} bm25Results - BM25 search results  

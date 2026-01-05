@@ -10,7 +10,6 @@
 import path from "path";
 import { preprocessQuery, splitCodeIdentifiers, detectQueryIntent } from "./query-preprocessor.js";
 import { BM25 } from "./bm25.js";
-import { searchLog as log } from "../utils/logger.js";
 import { isCrossEncoderReady } from "./cross-encoder.js";
 import { MAX_QUERY_LENGTH } from "../core/constants.js";
 import { SemanticSearcher } from "./semantic-searcher.js";

@@ -2,95 +2,16 @@ import { EmbeddingProcessor, DeviceType } from './processor.js';
 import { gpuLog as log } from '../utils/logger.js';
 import { AsyncBatchQueue } from '../utils/async-queue.js';
 import { PipelineCoordinator } from './pipeline-coordinator.js';
+import { CircuitBreaker } from './circuit-breaker.js';
 import path from 'path';
 import fs from 'fs/promises';
+
+// Re-export CircuitBreaker for backward compatibility (tests import from gpu-processor)
+export { CircuitBreaker } from './circuit-breaker.js';
 
 // Token estimation constants
 const CHARS_PER_TOKEN = 4;           // Average ~4 chars per token for English/code
 const TOKEN_ESTIMATE_BUFFER = 1.1;   // 10% buffer for special tokens
-
-/**
- * Circuit breaker pattern for GPU operations
- * States: CLOSED (normal) → OPEN (failing, use fallback) → HALF_OPEN (testing recovery)
- */
-class CircuitBreaker {
-  constructor(options = {}) {
-    this.failureThreshold = options.threshold || 3;
-    this.resetTimeout = options.resetTimeout || 60000; // 1 minute
-    this.halfOpenMaxAttempts = options.halfOpenAttempts || 1;
-    
-    this.failures = 0;
-    this.successes = 0;
-    this.state = 'CLOSED';
-    this.lastFailureTime = null;
-    this.halfOpenAttempts = 0;
-  }
-  
-  async execute(operation, fallback) {
-    // Check if we should try to recover from OPEN state
-    if (this.state === 'OPEN') {
-      if (Date.now() - this.lastFailureTime > this.resetTimeout) {
-        this.state = 'HALF_OPEN';
-        this.halfOpenAttempts = 0;
-        log.info('Circuit breaker: HALF_OPEN (attempting recovery)');
-      } else {
-        return fallback();
-      }
-    }
-    
-    try {
-      const result = await operation();
-      this._recordSuccess();
-      return result;
-    } catch (err) {
-      this._recordFailure(err);
-      return fallback();
-    }
-  }
-  
-  _recordSuccess() {
-    if (this.state === 'HALF_OPEN') {
-      this.successes++;
-      if (this.successes >= this.halfOpenMaxAttempts) {
-        this.state = 'CLOSED';
-        this.failures = 0;
-        this.successes = 0;
-        log.info('Circuit breaker: CLOSED (recovered)');
-      }
-    } else {
-      // Decay failures on success
-      this.failures = Math.max(0, this.failures - 1);
-    }
-  }
-  
-  _recordFailure(err) {
-    this.failures++;
-    this.lastFailureTime = Date.now();
-    
-    if (this.state === 'HALF_OPEN') {
-      this.state = 'OPEN';
-      log.warn('Circuit breaker: OPEN (recovery failed)');
-    } else if (this.failures >= this.failureThreshold) {
-      this.state = 'OPEN';
-      log.warn(`Circuit breaker: OPEN after ${this.failures} failures - ${err.message}`);
-    }
-  }
-  
-  getState() {
-    return {
-      state: this.state,
-      failures: this.failures,
-      lastFailureTime: this.lastFailureTime
-    };
-  }
-  
-  reset() {
-    this.state = 'CLOSED';
-    this.failures = 0;
-    this.successes = 0;
-    this.lastFailureTime = null;
-  }
-}
 
 /**
  * Estimate token count for a text string.
@@ -723,8 +644,8 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
       // Best-effort: wait for background prewarm to complete (or fail)
       try {
         await this._cpuPrewarmPromise;
-      } catch {
-        // ignore
+      } catch (error) {
+        log.debug?.('CPU prewarm did not complete (non-critical)', { error: error?.message });
       }
 
       if (!this.cpuFallback) {
@@ -792,6 +713,3 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
     return this.pipeline.getStats();
   }
 }
-
-// Export CircuitBreaker for testing
-export { CircuitBreaker };

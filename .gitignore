@@ -5,7 +5,7 @@ node_modules/
 .cache/
 .workspace-semantic-index-cache/
 test-data
-dist/
+# dist/
 coverage
 archives
 docs

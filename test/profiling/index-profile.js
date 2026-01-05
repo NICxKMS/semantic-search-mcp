@@ -15,7 +15,7 @@
  *   - JSON: test/profiling/results/profile-{device}-{timestamp}.json
  */
 
-import { performance, PerformanceObserver } from 'perf_hooks';
+import { performance } from 'perf_hooks';
 import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -28,10 +28,9 @@ process.env.ORT_LOGGING_LEVEL = 'ERROR';
 import { loadConfig } from '../../src/core/config.js';
 import { EmbeddingsCache } from '../../src/core/cache.js';
 import { createProcessor } from '../../src/embedding/index.js';
-import { CodebaseIndexer } from '../../src/indexing/indexer.js';
 import { FileDiscovery } from '../../src/indexing/file-discovery.js';
 import { smartChunk, getChunkingStats, resetChunkingStats } from '../../src/text/chunker.js';
-import { Profiler, Stats, MemorySnapshot, formatBytes, formatMs } from '../../src/utils/profiler.js';
+import { MemorySnapshot, formatBytes, formatMs } from '../../src/utils/profiler.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, '../..');
@@ -241,7 +240,7 @@ async function runInstrumentedIndexing(config, metrics) {
       metrics.recordChunkingTime(performance.now() - fileStart);
       metrics.incrementFiles();
       metrics.addChunks(chunks.length);
-    } catch (err) {
+    } catch {
       // Skip files that can't be read
     }
   }
@@ -518,7 +517,7 @@ async function main() {
   const args = parseCliArgs();
   
   try {
-    const results = await runProfiling(args);
+    await runProfiling(args);
     
     // If running comparison mode
     if (args.device === 'compare') {

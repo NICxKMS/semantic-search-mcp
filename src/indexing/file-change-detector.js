@@ -79,7 +79,8 @@ export class FileChangeDetector {
       }
       
       return { file, content: buffer, hash: fullHash };
-    } catch {
+    } catch (error) {
+      log.debug?.(`File check error for ${file}: ${error.message}`);
       return null;
     } finally {
       if (handle) {
@@ -194,7 +195,8 @@ export class FileChangeDetector {
             }
             
             return { file, content, hash: fullHash };
-          } catch {
+          } catch (error) {
+            log.debug?.(`File check error for ${file}: ${error.message}`);
             skippedCount.error++;
             return null;
           } finally {

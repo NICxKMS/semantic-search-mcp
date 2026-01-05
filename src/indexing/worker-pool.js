@@ -6,20 +6,20 @@
  */
 
 import path from "path";
-import fs from "fs";
 import os from "os";
 import { Worker } from "worker_threads";
 import { fileURLToPath } from "url";
 import { indexerLog as log } from "../utils/logger.js";
+import { fileExists } from "../utils/file-utils.js";
 import { WORKER_INIT_TIMEOUT_MS, WORKER_BATCH_TIMEOUT_MS } from "../core/constants.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /**
  * Find worker.js file across different contexts (source, bundled, global install)
- * @returns {string|null}
+ * @returns {Promise<string|null>}
  */
-function findWorkerPath() {
+async function findWorkerPath() {
   const candidates = [
     // Source: when running from src/indexing/worker-pool.js
     path.join(__dirname, "../embedding/worker.js"),
@@ -30,7 +30,7 @@ function findWorkerPath() {
   ];
   
   for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) {
+    if (await fileExists(candidate)) {
       return candidate;
     }
   }
@@ -98,7 +98,7 @@ export class WorkerPool {
     }
 
     // Find worker file (handles source, bundled, global install contexts)
-    const workerPath = findWorkerPath();
+    const workerPath = await findWorkerPath();
     if (!workerPath) {
       log.info("Worker file not found, falling back to single-threaded mode");
       this._initialized = true;

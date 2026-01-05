@@ -242,7 +242,7 @@ class UtilizationTimeline {
     let firstStart = Infinity;
     let lastEnd = 0;
     
-    for (const [index, m] of this.batchMetrics) {
+    for (const [, m] of this.batchMetrics) {
       if (m.tokenizeStart && m.tokenizeStart < firstStart) {
         firstStart = m.tokenizeStart;
       }
@@ -494,7 +494,7 @@ class InstrumentedGpuProcessor {
     }
     
     // Wait for all batches
-    const { results: batchResults, errors } = await queue.flush();
+    const { results: batchResults } = await queue.flush();
     
     this.timeline.end();
     
@@ -749,7 +749,6 @@ function generateReport(utilization, cpuStats, config, timeline) {
   // NEW: Check for tokenization contention by analyzing embedder time distribution
   const embedderTimes = utilization.batchMetrics.map(m => m.tokenizeTime).filter(t => t !== null);
   const avgEmbedderTime = embedderTimes.length > 0 ? embedderTimes.reduce((a, b) => a + b, 0) / embedderTimes.length : 0;
-  const sumEmbedderTime = embedderTimes.reduce((a, b) => a + b, 0);
   
   // If sum of embedder times >> wall time, there's concurrency
   // But if each batch takes longer than expected, there's contention

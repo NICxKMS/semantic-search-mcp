@@ -78,7 +78,7 @@ export class AsyncBatchQueue {
    * @param {QueuedOperation} item
    */
   async _executeOperation(item) {
-    const { operation, index, resolve, reject } = item;
+    const { operation, index, resolve } = item;
     
     try {
       const result = await operation();
@@ -171,9 +171,7 @@ export class AsyncBatchQueue {
    */
   async processAll(operations) {
     // Enqueue all operations (don't await individually)
-    const enqueuePromises = operations.map((op, index) => 
-      this.enqueue(op, index)
-    );
+    operations.forEach((op, index) => this.enqueue(op, index));
     
     // Wait for all to complete via flush
     return this.flush();

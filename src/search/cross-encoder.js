@@ -15,7 +15,12 @@
 
 import { pipeline } from "@huggingface/transformers";
 import { createLogger } from "../utils/logger.js";
-import { MAX_CROSS_ENCODER_INPUT_LENGTH } from "../core/constants.js";
+import { 
+  MAX_CROSS_ENCODER_INPUT_LENGTH,
+  CROSS_ENCODER_BATCH_SIZE,
+  CROSS_ENCODER_ORIGINAL_WEIGHT,
+  CROSS_ENCODER_CE_WEIGHT
+} from "../core/constants.js";
 
 const log = createLogger('CrossEncoder');
 
@@ -114,7 +119,7 @@ export async function rerankResults(query, candidates, topK = 10) {
     // Score all pairs in batch
     // Larger batch size improves throughput on CPU (model is small enough)
     const scores = await encoder(pairs, { 
-      batch_size: 64,  // Increased from 32 for ~20-30% faster reranking
+      batch_size: CROSS_ENCODER_BATCH_SIZE,  // Increased from 32 for ~20-30% faster reranking
       top_k: null      // Return all scores
     });
 
@@ -144,7 +149,7 @@ export async function rerankResults(query, candidates, topK = 10) {
         crossEncoderScore: ceScore,
         // Blend original score with cross-encoder score
         // Cross-encoder gets 60% weight for precision
-        score: c.score * 0.4 + ceScore * 0.6,
+        score: c.score * CROSS_ENCODER_ORIGINAL_WEIGHT + ceScore * CROSS_ENCODER_CE_WEIGHT,
         _explanation: {
           ...c._explanation,
           crossEncoderScore: (ceScore * 100).toFixed(1),

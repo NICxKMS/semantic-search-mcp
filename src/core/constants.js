@@ -145,6 +145,32 @@ export const MAX_SYMBOLS_PER_FILE = 200;
 export const MAX_TOTAL_SYMBOLS = 50000;
 
 // ============================================================================
+// Chunking Parameters
+// ============================================================================
+
+/** Multiplier for near-limit split threshold (splits at 60% of target tokens) */
+export const CHUNKING_SPLIT_THRESHOLD = 0.6;
+
+/** Number of header lines to scan for imports during context enrichment */
+export const CHUNKING_HEADER_LINES = 30;
+
+/** Maximum imports to include in chunk context */
+export const CHUNKING_MAX_IMPORTS = 3;
+
+// ============================================================================
+// Cross-Encoder Parameters
+// ============================================================================
+
+/** Batch size for cross-encoder scoring */
+export const CROSS_ENCODER_BATCH_SIZE = 64;
+
+/** Weight for original score in blended ranking (40%) */
+export const CROSS_ENCODER_ORIGINAL_WEIGHT = 0.4;
+
+/** Weight for cross-encoder score in blended ranking (60%) */
+export const CROSS_ENCODER_CE_WEIGHT = 0.6;
+
+// ============================================================================
 // Streaming Thresholds
 // ============================================================================
 

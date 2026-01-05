@@ -8,15 +8,15 @@
     "smart-search-mcp": "dist/index.js"
   },
   "files": [
-    "dist",
+    "scripts",
     "src",
+    "config.json",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "package.json"
   ],
   "scripts": {
-    "build": "tsup src/index.js --format esm --target node22",
-    "devstart": "node --watch src/index.js",
-    "start": "node dist/index.js",
+    "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "lint": "eslint . --ext .js,.ts",
     "test": "vitest run",

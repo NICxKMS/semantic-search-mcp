@@ -26,12 +26,9 @@
 import fs from "fs";
 import path from "path";
 import https from "https";
-import crypto from "crypto";
 import { fileURLToPath } from "url";
-import { createRequire } from "module";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const require = createRequire(import.meta.url);
 
 // Import from single source of truth
 import {
@@ -122,7 +119,7 @@ function downloadFile(url, destPath) {
       // Clean up temp file
       try {
         fs.unlinkSync(tempPath);
-      } catch {}
+      } catch { /* ignore cleanup errors */ }
       resolve({ success: false, error: error.message || String(error) });
     };
 
