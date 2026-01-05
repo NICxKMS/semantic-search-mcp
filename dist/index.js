@@ -18,7 +18,7 @@ import {
   initLogging,
   searchLog,
   serverLog
-} from "./chunk-FXVU5HGB.js";
+} from "./chunk-NP26RFV2.js";
 import {
   GRAMMAR_MANIFEST,
   getChunkTypesForExtension,
@@ -406,11 +406,23 @@ var DEFAULT_GPU_FAILURE_THRESHOLD = 3;
 var DEFAULT_GPU_RESET_TIMEOUT_MS = 6e4;
 var BM25_K1 = 1.5;
 var BM25_B = 0.75;
+var MAX_SYMBOL_CONTENT_LENGTH = 1e5;
+var MAX_CROSS_ENCODER_INPUT_LENGTH = 512;
+var MAX_SYMBOL_QUERY_LENGTH_SEARCH = 200;
+var DEFAULT_TARGET_TOKENS = 400;
+var HASH_BATCH_SIZE = 500;
+var MAX_PARENT_ITERATIONS = 100;
+var MAX_SYMBOLS_PER_CHUNK = 500;
+var MAX_SYMBOLS_PER_FILE = 200;
+var MAX_TOTAL_SYMBOLS = 5e4;
+var STREAMING_THRESHOLD = 1e4;
+var STREAMING_CHUNK_SIZE = 1e3;
+var STREAMING_YIELD_INTERVAL = 1e4;
 
 // src/core/config-schema.js
 var SCHEMA = {
   searchDirectory: {
-    default: ".",
+    default: "./",
     type: "string"
   },
   fileExtensions: {
@@ -496,6 +508,7 @@ var SCHEMA = {
   },
   excludePatterns: {
     default: [
+      ".env",
       "node_modules/",
       "dist/",
       "build/",
@@ -535,7 +548,7 @@ var SCHEMA = {
     type: "string"
   },
   watchFiles: {
-    default: false,
+    default: true,
     type: "boolean"
   },
   verbose: {
@@ -578,12 +591,26 @@ var SCHEMA = {
     enum: ["auto", "cpu", "dml", "cuda", "webgpu"]
   },
   dtype: {
-    default: "fp32",
+    default: "fp16",
     type: "string",
     enum: ["fp32", "fp16", "q8", "q4"]
   },
   embeddingBatchSize: {
     default: 32,
+    type: "number",
+    min: 1,
+    max: 256,
+    /** @deprecated Since v1.0.0. Will be removed in v2.0.0. Use maxTokensPerBatch instead. */
+    deprecated: "embeddingBatchSize is unused - token batching (maxTokensPerBatch) is used instead. Will be removed in v2.0.0."
+  },
+  maxTokensPerBatch: {
+    default: 4096,
+    type: "number",
+    min: 256,
+    max: 32768
+  },
+  maxChunksPerBatch: {
+    default: 64,
     type: "number",
     min: 1,
     max: 256
@@ -622,8 +649,9 @@ var SCHEMA = {
   },
   useQueryCache: {
     default: void 0,
-    // Optional
-    type: "boolean"
+    // Optional - when undefined, query caching is disabled
+    type: "boolean",
+    description: "Enable LRU cache for search queries. Default: disabled (undefined)."
   },
   queryCacheSize: {
     default: void 0,
@@ -634,8 +662,9 @@ var SCHEMA = {
   },
   useBM25: {
     default: void 0,
-    // Optional
-    type: "boolean"
+    // Optional - when undefined, BM25 is enabled (default hybrid search)
+    type: "boolean",
+    description: "Enable BM25 keyword search in hybrid mode. Default: enabled via hybrid search."
   },
   useCrossEncoder: {
     default: void 0,
@@ -649,10 +678,11 @@ var SCHEMA = {
   },
   batchSize: {
     default: void 0,
-    // Optional (legacy alias for fileProcessingBatchSize)
     type: "number",
     min: 1,
-    max: 1e3
+    max: 1e3,
+    /** @deprecated Since v1.0.0. Will be removed in v2.0.0. Use fileProcessingBatchSize instead. */
+    deprecated: "batchSize is a legacy alias for fileProcessingBatchSize. Will be removed in v2.0.0."
   },
   gpuId: {
     default: void 0,
@@ -667,19 +697,21 @@ var SCHEMA = {
     type: "boolean"
   },
   pipelinePrefetchDepth: {
-    default: 2,
-    // ADR-002: Number of batches to pre-tokenize
+    default: 3,
+    // ADR-002: Number of batches to pre-tokenize (increased for GPU utilization)
     type: "number",
     min: 1,
     max: 8
   }
 };
 var DEPRECATED_OPTIONS = {
-  chunkSize: "chunkSize is no longer used - chunking is now model-based",
-  chunkOverlap: "chunkOverlap is no longer used - chunking is now model-based"
+  chunkSize: "chunkSize is no longer used - chunking is now model-based. Will be removed in v2.0.0.",
+  chunkOverlap: "chunkOverlap is no longer used - chunking is now model-based. Will be removed in v2.0.0.",
+  embeddingBatchSize: "embeddingBatchSize is unused - token batching (maxTokensPerBatch) is used instead. Will be removed in v2.0.0.",
+  batchSize: "batchSize is a legacy alias for fileProcessingBatchSize. Will be removed in v2.0.0."
 };
 var DEFAULT_CONFIG = Object.fromEntries(
-  Object.entries(SCHEMA).filter(([_, schema]) => schema.default !== void 0).map(([key, schema]) => [key, schema.default])
+  Object.entries(SCHEMA).filter(([, schema]) => schema.default !== void 0).map(([key, schema]) => [key, schema.default])
 );
 
 // src/core/config-env.js
@@ -1064,13 +1096,6 @@ var WalManager = class {
     await this.cacheDirectoryEnsurePromise;
   }
   /**
-   * Backwards-compatible alias for cache directory ensure.
-   * @deprecated Prefer internal _ensureCacheDirectory().
-   */
-  async ensureCacheDirectory() {
-    return this._ensureCacheDirectory();
-  }
-  /**
    * Schedules a flush once per tick/short interval to batch appends.
    */
   _scheduleFlush() {
@@ -1080,13 +1105,6 @@ var WalManager = class {
       this.flushTimer = null;
       void this.flush();
     }, this.flushDelayMs);
-  }
-  /**
-   * Backwards-compatible alias for flush scheduling.
-   * @deprecated Prefer internal _scheduleFlush().
-   */
-  scheduleFlush() {
-    return this._scheduleFlush();
   }
   /**
    * Checks if compaction thresholds are exceeded.
@@ -1309,9 +1327,8 @@ import fs4 from "fs/promises";
 import { createWriteStream } from "fs";
 import path3 from "path";
 import { encode as encode2, decode as decode2 } from "@msgpack/msgpack";
-var STREAMING_THRESHOLD = 1e4;
-var CHUNK_SIZE = 1e3;
-var YIELD_INTERVAL = 1e4;
+var CHUNK_SIZE = STREAMING_CHUNK_SIZE;
+var YIELD_INTERVAL = STREAMING_YIELD_INTERVAL;
 var DANGEROUS_PATH_PATTERNS = [
   /[\x00-\x1f]/
   // Control characters (null bytes, etc.)
@@ -2609,6 +2626,8 @@ var PipelineCoordinator = class {
 // src/embedding/gpu-processor.js
 import path5 from "path";
 import fs6 from "fs/promises";
+var CHARS_PER_TOKEN = 4;
+var TOKEN_ESTIMATE_BUFFER = 1.1;
 var CircuitBreaker = class {
   constructor(options = {}) {
     this.failureThreshold = options.threshold || 3;
@@ -2677,6 +2696,10 @@ var CircuitBreaker = class {
     this.lastFailureTime = null;
   }
 };
+function estimateTokenCount(text) {
+  if (!text) return 0;
+  return Math.ceil(text.length / CHARS_PER_TOKEN * TOKEN_ESTIMATE_BUFFER);
+}
 var GpuEmbeddingProcessor = class extends EmbeddingProcessor {
   constructor(config3) {
     super(config3);
@@ -2696,7 +2719,9 @@ var GpuEmbeddingProcessor = class extends EmbeddingProcessor {
     this.batchSize = config3.embeddingBatchSize || 32;
     this.batchConcurrency = config3.batchConcurrency || 3;
     this.usePipeline = config3.usePipeline !== false;
-    this.pipelinePrefetchDepth = config3.pipelinePrefetchDepth || 2;
+    this.pipelinePrefetchDepth = config3.pipelinePrefetchDepth || 3;
+    this.maxTokensPerBatch = config3.maxTokensPerBatch || 4096;
+    this.maxChunksPerBatch = config3.maxChunksPerBatch || 64;
     this._cacheDirectoryPromise = null;
     this.circuitBreaker = new CircuitBreaker({
       threshold: config3.gpuFailureThreshold || 3,
@@ -2757,7 +2782,7 @@ var GpuEmbeddingProcessor = class extends EmbeddingProcessor {
    */
   async _prewarmCpuFallback() {
     try {
-      await import("./cpu-processor-WDHVJR2Z.js");
+      await import("./cpu-processor-C4O3H3DB.js");
       gpuLog.debug("CPU fallback module pre-warmed");
     } catch (error) {
       gpuLog.warn("CPU fallback pre-warm failed (non-critical)", { error: error.message });
@@ -2804,10 +2829,10 @@ var GpuEmbeddingProcessor = class extends EmbeddingProcessor {
   }
   // ============ Protected Hooks ============
   /**
-   * Configure environment for GPU (suppress ONNX runtime warnings)
+   * Configure environment for GPU.
+   * Note: ORT_LOGGING_LEVEL is set in server.js entry point.
    */
-  configureEnvironment(env) {
-    process.env.ORT_LOGGING_LEVEL = "ERROR";
+  configureEnvironment() {
   }
   /**
    * GPU pipeline options: device, device_id, dtype, session_options
@@ -2826,7 +2851,9 @@ var GpuEmbeddingProcessor = class extends EmbeddingProcessor {
   async getPipelineOptions() {
     const sessionOptions = {
       graphOptimizationLevel: "all",
-      executionMode: "sequential",
+      // Enable parallel execution for better GPU utilization unless explicitly disabled
+      // ONNX_SEQUENTIAL=1 forces sequential mode for debugging or memory-constrained systems
+      executionMode: process.env.ONNX_SEQUENTIAL ? "sequential" : "parallel",
       enableMemPattern: false
     };
     const optimizedModelPath = await this._ensureCacheDirectory();
@@ -2861,51 +2888,6 @@ var GpuEmbeddingProcessor = class extends EmbeddingProcessor {
         await this.embedBatch(batch);
       }
     }
-    await this.calibrateBatchSize();
-  }
-  /**
-   * Calibrates the optimal batch size by testing different sizes during warmup
-   * Only runs if batchSize is not explicitly set in config
-   */
-  async calibrateBatchSize() {
-    if (this.config.embeddingBatchSize) {
-      if (this.config.verbose) {
-        gpuLog.info(`[GPU] Using configured batch size: ${this.batchSize}`);
-      }
-      return;
-    }
-    const candidates = [16, 32, 64, 96, 128];
-    const testIterations = 3;
-    let bestSize = 32;
-    let bestThroughput = 0;
-    const testText = "function example() {\n  const data = {};\n  return data;\n}".repeat(10);
-    for (const size of candidates) {
-      const batch = Array(size).fill(testText);
-      let totalTime = 0;
-      try {
-        for (let i = 0; i < testIterations; i++) {
-          const start = performance.now();
-          await this.embedBatch(batch);
-          totalTime += performance.now() - start;
-        }
-        const avgTime = totalTime / testIterations;
-        const throughput = size / avgTime;
-        if (throughput > bestThroughput) {
-          bestThroughput = throughput;
-          bestSize = size;
-        }
-        if (this.config.verbose) {
-          gpuLog.info(`[GPU] Calibration: batch=${size}, avg=${avgTime.toFixed(1)}ms, throughput=${throughput.toFixed(3)}/ms`);
-        }
-      } catch (error) {
-        if (this.config.verbose) {
-          gpuLog.warn(`[GPU] Batch ${size} failed: ${error.message}`);
-        }
-        break;
-      }
-    }
-    this.batchSize = bestSize;
-    gpuLog.info(`[GPU] Calibrated optimal batch size: ${bestSize}`);
   }
   // ============ GPU-Specific Implementations ============
   /**
@@ -2933,30 +2915,106 @@ var GpuEmbeddingProcessor = class extends EmbeddingProcessor {
   /**
    * Process chunks in batches with optimal strategy
    * Uses pipeline mode (ADR-002) for improved GPU utilization when enabled
+   * 
+   * Chunks are sorted by estimated token length before batching to minimize
+   * padding waste. Similar-length texts are grouped together, reducing the
+   * amount of padding needed in each batch (87% → ~20% padding reduction).
+   * 
+   * Token-based batching: Instead of fixed chunk count per batch, we target
+   * a token budget (default 4096 tokens) for uniform GPU load across batches.
+   * This reduces batch timing variance significantly.
+   * 
+   * Original order is restored after processing.
+   * 
+   * @param {Array<{text: string, [key: string]: any}>} chunks - Chunks to process
+   * @returns {Promise<Array>} Embeddings in original chunk order
    */
   async processChunks(chunks) {
-    if (this.usePipeline && this.pipeline) {
-      return this._processWithPipeline(chunks);
+    if (!this.initialized) throw new Error("Processor not initialized");
+    if (chunks.length === 0) return [];
+    if (chunks.length === 1) {
+      if (this.usePipeline && this.pipeline) {
+        return this._processWithPipelineBatches([[chunks[0]]]);
+      }
+      return this._processWithAsyncQueueBatches([[chunks[0]]]);
     }
-    return this._processWithAsyncQueue(chunks);
+    const indexedChunks = chunks.map((chunk, idx) => ({
+      chunk,
+      originalIndex: idx,
+      estimatedTokens: estimateTokenCount(chunk.text || chunk.content || "")
+    }));
+    indexedChunks.sort((a, b) => a.estimatedTokens - b.estimatedTokens);
+    const sortedChunks = indexedChunks.map((ic) => ic.chunk);
+    const batches = this._createTokenBasedBatches(sortedChunks, indexedChunks);
+    let embeddings;
+    if (this.usePipeline && this.pipeline) {
+      embeddings = await this._processWithPipelineBatches(batches);
+    } else {
+      embeddings = await this._processWithAsyncQueueBatches(batches);
+    }
+    return this._restoreOriginalOrder(embeddings.flat(), indexedChunks);
   }
   /**
-   * Process chunks using pipeline-decoupled tokenization/inference (ADR-002)
-   * Overlaps CPU tokenization with GPU inference for 70-85% GPU utilization
+   * Create batches based on token count, not chunk count.
+   * This produces uniform GPU load per batch, reducing timing variance.
+   * 
+   * @param {Array} sortedChunks - Chunks already sorted by token length
+   * @param {Array<{estimatedTokens: number}>} indexedChunks - Index mapping with token estimates
+   * @returns {Array<Array>} Batches of chunks
    * @private
    */
-  async _processWithPipeline(chunks) {
-    const totalBatches = Math.ceil(chunks.length / this.batchSize);
-    gpuLog.debug(`[Pipeline] Processing ${chunks.length} chunks in ${totalBatches} batches`);
-    const startTime = performance.now();
-    const chunkBatches = [];
-    for (let i = 0; i < chunks.length; i += this.batchSize) {
-      chunkBatches.push(chunks.slice(i, i + this.batchSize));
+  _createTokenBasedBatches(sortedChunks, indexedChunks) {
+    const batches = [];
+    let currentBatch = [];
+    let currentTokens = 0;
+    for (let i = 0; i < sortedChunks.length; i++) {
+      const chunk = sortedChunks[i];
+      const tokens = indexedChunks[i].estimatedTokens;
+      const wouldExceedTokens = currentTokens + tokens > this.maxTokensPerBatch;
+      const wouldExceedChunks = currentBatch.length >= this.maxChunksPerBatch;
+      if (currentBatch.length > 0 && (wouldExceedTokens || wouldExceedChunks)) {
+        batches.push(currentBatch);
+        currentBatch = [];
+        currentTokens = 0;
+      }
+      currentBatch.push(chunk);
+      currentTokens += tokens;
     }
-    const textBatches = chunkBatches.map((batch) => batch.map((c) => c.text));
+    if (currentBatch.length > 0) {
+      batches.push(currentBatch);
+    }
+    gpuLog.debug(`[TokenBatch] Created ${batches.length} batches from ${sortedChunks.length} chunks (maxTokens: ${this.maxTokensPerBatch}, maxChunks: ${this.maxChunksPerBatch})`);
+    return batches;
+  }
+  /**
+   * Restore embeddings to original chunk order after sorted processing.
+   * @private
+   * @param {Array} embeddings - Embeddings in sorted order
+   * @param {Array<{originalIndex: number}>} indexedChunks - Index mapping
+   * @returns {Array} Embeddings in original chunk order
+   */
+  _restoreOriginalOrder(embeddings, indexedChunks) {
+    const result = new Array(embeddings.length);
+    for (let i = 0; i < indexedChunks.length; i++) {
+      result[indexedChunks[i].originalIndex] = embeddings[i];
+    }
+    return result;
+  }
+  /**
+   * Process pre-formed batches using pipeline-decoupled tokenization/inference (ADR-002)
+   * Overlaps CPU tokenization with GPU inference for 70-85% GPU utilization
+   * @param {Array<Array>} batches - Pre-formed batches of chunks
+   * @returns {Promise<Array<Array>>} Array of batch results
+   * @private
+   */
+  async _processWithPipelineBatches(batches) {
+    const totalChunks = batches.reduce((sum, b) => sum + b.length, 0);
+    gpuLog.debug(`[Pipeline] Processing ${totalChunks} chunks in ${batches.length} token-based batches`);
+    const startTime = performance.now();
+    const textBatches = batches.map((batch) => batch.map((c) => c.text));
     try {
       const embeddingBatches = await this.pipeline.processBatches(textBatches);
-      const results = this._assignEmbeddingsToChunks(chunkBatches, embeddingBatches);
+      const results = this._assignEmbeddingsToBatches(batches, embeddingBatches);
       const elapsed = performance.now() - startTime;
       const stats = this.pipeline.getStats();
       gpuLog.debug(`[Pipeline] Completed in ${elapsed.toFixed(0)}ms (efficiency: ${(stats.pipeline.pipelineEfficiency * 100).toFixed(1)}%)`);
@@ -2964,18 +3022,23 @@ var GpuEmbeddingProcessor = class extends EmbeddingProcessor {
     } catch (error) {
       gpuLog.warn(`[Pipeline] Error: ${error.message}, falling back to async queue mode`);
       this.usePipeline = false;
-      return this._processWithAsyncQueue(chunks);
+      return this._processWithAsyncQueueBatches(batches);
     }
   }
   /**
    * Assign embeddings from pipeline to chunk result objects
+   * Returns array of batch results (not flattened) for consistent handling
+   * @param {Array<Array>} chunkBatches - Batches of chunks
+   * @param {Array<Array>} embeddingBatches - Corresponding embedding batches
+   * @returns {Array<Array>} Array of batch results
    * @private
    */
-  _assignEmbeddingsToChunks(chunkBatches, embeddingBatches) {
-    const results = [];
+  _assignEmbeddingsToBatches(chunkBatches, embeddingBatches) {
+    const batchResults = [];
     for (let batchIdx = 0; batchIdx < chunkBatches.length; batchIdx++) {
       const chunks = chunkBatches[batchIdx];
       const embeddings = embeddingBatches[batchIdx];
+      const results = [];
       for (let i = 0; i < chunks.length; i++) {
         const chunk = chunks[i];
         const embedding = embeddings[i];
@@ -2985,36 +3048,32 @@ var GpuEmbeddingProcessor = class extends EmbeddingProcessor {
           results.push(this.buildErrorResult(chunk, new Error("Pipeline returned empty embedding")));
         }
       }
+      batchResults.push(results);
     }
-    return results;
+    return batchResults;
   }
   /**
-   * Process chunks using async queue with circuit breaker (original mode)
+   * Process pre-formed batches using async queue with circuit breaker
    * Allows 2-3 batches in-flight simultaneously for 15-20% throughput improvement
+   * @param {Array<Array>} batches - Pre-formed batches of chunks
+   * @returns {Promise<Array<Array>>} Array of batch results
    * @private
    */
-  async _processWithAsyncQueue(chunks) {
+  async _processWithAsyncQueueBatches(batches) {
     const queue = new AsyncBatchQueue(this.batchConcurrency);
-    const totalBatches = Math.ceil(chunks.length / this.batchSize);
-    gpuLog.debug(`Processing ${chunks.length} chunks in ${totalBatches} batches (concurrency: ${this.batchConcurrency})`);
-    for (let i = 0; i < chunks.length; i += this.batchSize) {
-      const batch = chunks.slice(i, i + this.batchSize);
-      const batchIndex = Math.floor(i / this.batchSize);
+    const totalChunks = batches.reduce((sum, b) => sum + b.length, 0);
+    gpuLog.debug(`Processing ${totalChunks} chunks in ${batches.length} token-based batches (concurrency: ${this.batchConcurrency})`);
+    for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
+      const batch = batches[batchIndex];
       queue.enqueue(async () => {
-        return this._processSingleBatch(batch, batchIndex + 1, totalBatches);
+        return this._processSingleBatch(batch, batchIndex + 1, batches.length);
       }, batchIndex);
     }
     const { results: batchResults, errors } = await queue.flush();
     if (errors.size > 0) {
       gpuLog.warn(`${errors.size} batch(es) had errors during processing`);
     }
-    const results = [];
-    for (const batchResult of batchResults) {
-      if (batchResult) {
-        results.push(...batchResult);
-      }
-    }
-    return results;
+    return batchResults.map((result) => result || []);
   }
   /**
    * Process a single batch - hot path without try-catch 
@@ -3085,7 +3144,7 @@ var GpuEmbeddingProcessor = class extends EmbeddingProcessor {
       } catch {
       }
       if (!this.cpuFallback) {
-        const { CpuEmbeddingProcessor: CpuEmbeddingProcessor2 } = await import("./cpu-processor-WDHVJR2Z.js");
+        const { CpuEmbeddingProcessor: CpuEmbeddingProcessor2 } = await import("./cpu-processor-C4O3H3DB.js");
         this.cpuFallback = new CpuEmbeddingProcessor2(this.config);
       }
       await this.cpuFallback.initialize();
@@ -3431,7 +3490,7 @@ var TreeSitterPool = class {
         if (!fs7.existsSync(GRAMMAR_DIR)) {
           fs7.mkdirSync(GRAMMAR_DIR, { recursive: true });
         }
-        const { ensureGrammarForExtension } = await import("./download-grammars-IM7FBWKK.js");
+        const { ensureGrammarForExtension } = await import("./download-grammars-K3GLU7SW.js");
         log.debug(`Starting download: ${grammarFile}`);
         const result = await ensureGrammarForExtension(normalized);
         if (result.success) {
@@ -3513,7 +3572,7 @@ var TreeSitterPool = class {
         if (!fs7.existsSync(GRAMMAR_DIR)) {
           fs7.mkdirSync(GRAMMAR_DIR, { recursive: true });
         }
-        const { ensureGrammarForExtension } = await import("./download-grammars-IM7FBWKK.js");
+        const { ensureGrammarForExtension } = await import("./download-grammars-K3GLU7SW.js");
         const result = await ensureGrammarForExtension(ext);
         if (result.success) {
           const language = await Language.load(grammarPath);
@@ -3611,7 +3670,7 @@ var TreeSitterPool = class {
           if (!fs7.existsSync(GRAMMAR_DIR)) {
             fs7.mkdirSync(GRAMMAR_DIR, { recursive: true });
           }
-          const { ensureGrammarForExtension } = await import("./download-grammars-IM7FBWKK.js");
+          const { ensureGrammarForExtension } = await import("./download-grammars-K3GLU7SW.js");
           const result = await ensureGrammarForExtension(ext);
           if (!result.success) {
             log.warn(`Download failed: ${grammarFile} - ${result.error}`);
@@ -3743,7 +3802,7 @@ for (const [name, grammar] of Object.entries(GRAMMAR_MANIFEST)) {
 // src/text/ast-chunker.js
 var log2 = createLogger("ASTChunker");
 async function astChunk(code, ext, options = {}) {
-  const { targetTokens = 400 } = options;
+  const { targetTokens = DEFAULT_TARGET_TOKENS } = options;
   if (!treeSitterPool.isSupported(ext)) {
     return null;
   }
@@ -3825,7 +3884,6 @@ function extractChunk(node, code, family) {
     signature
   };
 }
-var MAX_PARENT_ITERATIONS = 100;
 function extractParentContext(node, family) {
   const result = { name: null, type: null };
   if (!node.parent) return result;
@@ -4132,8 +4190,6 @@ function regexChunk(content, file, config3) {
 }
 
 // src/search/symbol-patterns.js
-var MAX_SYMBOLS_PER_CHUNK = 500;
-var MAX_CONTENT_LENGTH = 1e5;
 var SYMBOL_PATTERNS = {
   // JavaScript/TypeScript
   js: [
@@ -4213,7 +4269,7 @@ function splitIdentifier(text) {
   return text.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").replace(/_/g, " ").replace(/-/g, " ").toLowerCase().trim();
 }
 function extractSymbols(content, ext = "js") {
-  if (!content || content.length > MAX_CONTENT_LENGTH) {
+  if (!content || content.length > MAX_SYMBOL_CONTENT_LENGTH) {
     return [];
   }
   const patterns = getPatternsForExtension(ext);
@@ -4691,10 +4747,9 @@ var FileChangeDetector = class {
     const startTime = Date.now();
     const filesToProcess = [];
     const skippedCount = { unchanged: 0, tooLarge: 0, error: 0, quickSkip: 0 };
-    const BATCH_SIZE = 500;
     const limit = pLimit(FILE_HANDLE_CONCURRENCY);
-    for (let i = 0; i < files.length; i += BATCH_SIZE) {
-      const batch = files.slice(i, i + BATCH_SIZE);
+    for (let i = 0; i < files.length; i += HASH_BATCH_SIZE) {
+      const batch = files.slice(i, i + HASH_BATCH_SIZE);
       const results = await Promise.all(
         batch.map((file) => limit(async () => {
           let handle = null;
@@ -5306,8 +5361,9 @@ var CodebaseIndexer = class {
   _buildResult(processed, unchanged, skipped, chunksCreated, startTime, message) {
     const vectorStore = this.cache.getVectorStore();
     const totalTime = ((Date.now() - startTime) / 1e3).toFixed(1);
-    const totalFiles = new Set(vectorStore.map((v) => v.file)).size;
-    const totalChunks = vectorStore.length;
+    const activeVectors = vectorStore.filter((v) => v !== null);
+    const totalFiles = new Set(activeVectors.map((v) => v.file)).size;
+    const totalChunks = activeVectors.length;
     return {
       skipped: false,
       filesProcessed: processed,
@@ -5409,7 +5465,6 @@ var CodebaseIndexer = class {
       } else {
         results = await this.processor.processChunks(allChunks);
       }
-      this._useWorkersInCurrentRun = useWorkers;
       totalChunks += this._storeResults(results, allChunks);
       processedFiles += batch.length;
       discoveredChunks = Math.max(discoveredChunks, totalChunks);
@@ -5912,7 +5967,6 @@ var crossEncoder = null;
 var loadPromise = null;
 var modelLoaded = false;
 var DEFAULT_MODEL = "Xenova/ms-marco-MiniLM-L-6-v2";
-var MAX_CONTENT_LENGTH2 = 512;
 async function ensureCrossEncoder(modelId = DEFAULT_MODEL) {
   if (crossEncoder && modelLoaded) return crossEncoder;
   if (loadPromise) return loadPromise;
@@ -5959,7 +6013,7 @@ async function rerankResults(query, candidates, topK = 10) {
   try {
     const pairs = candidates.map((c) => ({
       text: query,
-      text_pair: (c.content || "").slice(0, MAX_CONTENT_LENGTH2)
+      text_pair: (c.content || "").slice(0, MAX_CROSS_ENCODER_INPUT_LENGTH)
     }));
     const scores = await encoder(pairs, {
       batch_size: 64,
@@ -6302,7 +6356,8 @@ var HybridSearch = class {
       });
       try {
         this.bm25 = new BM25();
-        const documents = vectorStore.map((chunk) => chunk.content);
+        const activeVectors = vectorStore.filter((chunk) => chunk !== null);
+        const documents = activeVectors.map((chunk) => chunk.content);
         this.bm25.index(documents);
         this.lastVectorStoreSize = vectorStore.length;
       } finally {
@@ -6362,15 +6417,16 @@ var HybridSearch = class {
         message: "No code has been indexed yet. Please wait for initial indexing to complete."
       };
     }
+    const activeVectors = vectorStore.filter((chunk) => chunk !== null);
     const chunkToIndex = /* @__PURE__ */ new Map();
-    for (let i = 0; i < vectorStore.length; i++) {
-      chunkToIndex.set(vectorStore[i], i);
+    for (let i = 0; i < activeVectors.length; i++) {
+      chunkToIndex.set(activeVectors[i], i);
     }
     const searchDirectory = this.config.searchDirectory;
-    let searchableStore = vectorStore.filter(
+    let searchableStore = activeVectors.filter(
       (chunk) => isPathWithinDirectory(chunk.file, searchDirectory)
     );
-    let filteredCount = vectorStore.length - searchableStore.length;
+    let filteredCount = activeVectors.length - searchableStore.length;
     if (options.fileTypes && options.fileTypes.length > 0) {
       const validFileTypes = options.fileTypes.filter((ext) => typeof ext === "string" && ext.length > 0);
       const allowedExts = new Set(validFileTypes.map((ext) => ext.startsWith(".") ? ext : `.${ext}`));
@@ -6568,10 +6624,8 @@ var HybridSearch = class {
 
 // src/search/symbol-search.js
 import path13 from "path";
-var MAX_QUERY_LENGTH2 = 200;
-var MAX_SYMBOLS_PER_FILE = 200;
-var MAX_TOTAL_SYMBOLS = 5e4;
-var MAX_CONTENT_LENGTH3 = 1e5;
+var MAX_QUERY_LENGTH2 = MAX_SYMBOL_QUERY_LENGTH_SEARCH;
+var MAX_CONTENT_LENGTH = MAX_SYMBOL_CONTENT_LENGTH;
 var SymbolSearch = class {
   constructor(cache2, config3) {
     this.cache = cache2;
@@ -6592,7 +6646,7 @@ var SymbolSearch = class {
     let totalSymbols = 0;
     for (let i = 0; i < vectorStore.length; i++) {
       const chunk = vectorStore[i];
-      if (!chunk.content || chunk.content.length > MAX_CONTENT_LENGTH3) {
+      if (!chunk.content || chunk.content.length > MAX_CONTENT_LENGTH) {
         continue;
       }
       const ext = path13.extname(chunk.file).slice(1);
@@ -6726,8 +6780,13 @@ var CacheClearer = class {
     if (this.indexer && this.indexer.isIndexing) {
       throw new Error("Cannot clear cache while indexing is in progress. Please wait for indexing to complete.");
     }
-    if (this.cache.isSaving) {
-      throw new Error("Cannot clear cache while cache is being saved. Please try again in a moment.");
+    if (this.cache.isSaving || this.cache.pendingSave) {
+      await this.cache.flushPendingSave();
+      let retries = 10;
+      while (this.cache.isSaving && retries > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        retries--;
+      }
     }
     if (this.isClearing) {
       throw new Error("Cache clear operation already in progress. Please wait for it to complete.");

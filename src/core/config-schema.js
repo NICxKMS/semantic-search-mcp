@@ -29,7 +29,7 @@ import {
  */
 export const SCHEMA = {
   searchDirectory: {
-    default: ".",
+    default: "./",
     type: 'string'
   },
   fileExtensions: {
@@ -73,6 +73,7 @@ export const SCHEMA = {
   },
   excludePatterns: {
     default: [
+      ".env",
       "node_modules/",
       "dist/",
       "build/",
@@ -112,7 +113,7 @@ export const SCHEMA = {
     type: 'string'
   },
   watchFiles: {
-    default: false,
+    default: true,
     type: 'boolean'
   },
   verbose: {
@@ -155,12 +156,26 @@ export const SCHEMA = {
     enum: ['auto', 'cpu', 'dml', 'cuda', 'webgpu']
   },
   dtype: {
-    default: "fp32",
+    default: "fp16",
     type: 'string',
     enum: ['fp32', 'fp16', 'q8', 'q4']
   },
   embeddingBatchSize: {
     default: 32,
+    type: 'number',
+    min: 1,
+    max: 256,
+    /** @deprecated Since v1.0.0. Will be removed in v2.0.0. Use maxTokensPerBatch instead. */
+    deprecated: 'embeddingBatchSize is unused - token batching (maxTokensPerBatch) is used instead. Will be removed in v2.0.0.'
+  },
+  maxTokensPerBatch: {
+    default: 4096,
+    type: 'number',
+    min: 256,
+    max: 32768
+  },
+  maxChunksPerBatch: {
+    default: 64,
     type: 'number',
     min: 1,
     max: 256
@@ -198,8 +213,9 @@ export const SCHEMA = {
     type: 'boolean'
   },
   useQueryCache: {
-    default: undefined, // Optional
-    type: 'boolean'
+    default: undefined, // Optional - when undefined, query caching is disabled
+    type: 'boolean',
+    description: 'Enable LRU cache for search queries. Default: disabled (undefined).'
   },
   queryCacheSize: {
     default: undefined, // Optional
@@ -208,8 +224,9 @@ export const SCHEMA = {
     max: 10000
   },
   useBM25: {
-    default: undefined, // Optional
-    type: 'boolean'
+    default: undefined, // Optional - when undefined, BM25 is enabled (default hybrid search)
+    type: 'boolean',
+    description: 'Enable BM25 keyword search in hybrid mode. Default: enabled via hybrid search.'
   },
   useCrossEncoder: {
     default: undefined, // Optional
@@ -220,10 +237,12 @@ export const SCHEMA = {
     type: 'string'
   },
   batchSize: {
-    default: undefined, // Optional (legacy alias for fileProcessingBatchSize)
+    default: undefined,
     type: 'number',
     min: 1,
-    max: 1000
+    max: 1000,
+    /** @deprecated Since v1.0.0. Will be removed in v2.0.0. Use fileProcessingBatchSize instead. */
+    deprecated: 'batchSize is a legacy alias for fileProcessingBatchSize. Will be removed in v2.0.0.'
   },
   gpuId: {
     default: undefined, // Optional
@@ -247,9 +266,16 @@ export const SCHEMA = {
 // Deprecated options (removed but should warn if present)
 // ============================================================================
 
+/**
+ * Deprecated options that will show warnings if present in config.
+ * These options will be removed in v2.0.0.
+ * @deprecated
+ */
 export const DEPRECATED_OPTIONS = {
-  chunkSize: 'chunkSize is no longer used - chunking is now model-based',
-  chunkOverlap: 'chunkOverlap is no longer used - chunking is now model-based'
+  chunkSize: 'chunkSize is no longer used - chunking is now model-based. Will be removed in v2.0.0.',
+  chunkOverlap: 'chunkOverlap is no longer used - chunking is now model-based. Will be removed in v2.0.0.',
+  embeddingBatchSize: 'embeddingBatchSize is unused - token batching (maxTokensPerBatch) is used instead. Will be removed in v2.0.0.',
+  batchSize: 'batchSize is a legacy alias for fileProcessingBatchSize. Will be removed in v2.0.0.'
 };
 
 // ============================================================================
@@ -258,6 +284,6 @@ export const DEPRECATED_OPTIONS = {
 
 export const DEFAULT_CONFIG = Object.fromEntries(
   Object.entries(SCHEMA)
-    .filter(([_, schema]) => schema.default !== undefined)
+    .filter(([, schema]) => schema.default !== undefined)
     .map(([key, schema]) => [key, schema.default])
 );

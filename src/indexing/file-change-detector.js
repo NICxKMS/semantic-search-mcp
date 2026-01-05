@@ -12,6 +12,7 @@ import fs from "fs/promises";
 import pLimit from "p-limit";
 import { hashContent } from "../utils/hash.js";
 import { indexerLog as log } from "../utils/logger.js";
+import { HASH_BATCH_SIZE } from "../core/constants.js";
 
 // Limit concurrent file handle operations to prevent EMFILE errors
 const FILE_HANDLE_CONCURRENCY = 50;
@@ -144,11 +145,10 @@ export class FileChangeDetector {
     const skippedCount = { unchanged: 0, tooLarge: 0, error: 0, quickSkip: 0 };
 
     // Process in parallel batches for speed
-    const BATCH_SIZE = 500;
     const limit = pLimit(FILE_HANDLE_CONCURRENCY);
     
-    for (let i = 0; i < files.length; i += BATCH_SIZE) {
-      const batch = files.slice(i, i + BATCH_SIZE);
+    for (let i = 0; i < files.length; i += HASH_BATCH_SIZE) {
+      const batch = files.slice(i, i + HASH_BATCH_SIZE);
       
       const results = await Promise.all(
         batch.map(file => limit(async () => {

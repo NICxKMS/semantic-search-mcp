@@ -1,6 +1,12 @@
 import path from "path";
 import { splitCodeIdentifiers } from "./query-preprocessor.js";
 import { SYMBOL_PATTERNS, getPatternsForExtension } from "./symbol-patterns.js";
+import {
+  MAX_SYMBOL_QUERY_LENGTH_SEARCH,
+  MAX_SYMBOLS_PER_FILE,
+  MAX_TOTAL_SYMBOLS,
+  MAX_SYMBOL_CONTENT_LENGTH
+} from "../core/constants.js";
 
 /**
  * Symbol Search Feature
@@ -12,11 +18,9 @@ import { SYMBOL_PATTERNS, getPatternsForExtension } from "./symbol-patterns.js";
  * CPU exhaustion attacks (CWE-400, CWE-20 mitigation)
  */
 
-// Security limits
-const MAX_QUERY_LENGTH = 200;
-const MAX_SYMBOLS_PER_FILE = 200;
-const MAX_TOTAL_SYMBOLS = 50000;
-const MAX_CONTENT_LENGTH = 100000;
+// Alias for backward compatibility within this module
+const MAX_QUERY_LENGTH = MAX_SYMBOL_QUERY_LENGTH_SEARCH;
+const MAX_CONTENT_LENGTH = MAX_SYMBOL_CONTENT_LENGTH;
 
 export class SymbolSearch {
   constructor(cache, config) {

@@ -119,7 +119,7 @@ describe('Config', () => {
     });
 
     it('has valid default values', () => {
-      expect(DEFAULT_CONFIG.searchDirectory).toBe('.');
+      expect(DEFAULT_CONFIG.searchDirectory).toBe('./');
       expect(Array.isArray(DEFAULT_CONFIG.fileExtensions)).toBe(true);
       expect(DEFAULT_CONFIG.fileExtensions.length).toBeGreaterThan(0);
       expect(Array.isArray(DEFAULT_CONFIG.excludePatterns)).toBe(true);

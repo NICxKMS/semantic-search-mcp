@@ -462,8 +462,9 @@ export class CodebaseIndexer {
   _buildResult(processed, unchanged, skipped, chunksCreated, startTime, message) {
     const vectorStore = this.cache.getVectorStore();
     const totalTime = ((Date.now() - startTime) / 1000).toFixed(1);
-    const totalFiles = new Set(vectorStore.map(v => v.file)).size;
-    const totalChunks = vectorStore.length;
+    const activeVectors = vectorStore.filter(v => v !== null);
+    const totalFiles = new Set(activeVectors.map(v => v.file)).size;
+    const totalChunks = activeVectors.length;
 
     return {
       skipped: false,
@@ -590,9 +591,6 @@ export class CodebaseIndexer {
       } else {
         results = await this.processor.processChunks(allChunks);
       }
-      
-      // Track that workers were used in this run
-      this._useWorkersInCurrentRun = useWorkers;
 
       // Store results
       totalChunks += this._storeResults(results, allChunks);

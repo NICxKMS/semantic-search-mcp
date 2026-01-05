@@ -24,9 +24,15 @@ export class CacheClearer {
       throw new Error("Cannot clear cache while indexing is in progress. Please wait for indexing to complete.");
     }
 
-    // Check if cache is currently being saved (race condition prevention)
-    if (this.cache.isSaving) {
-      throw new Error("Cannot clear cache while cache is being saved. Please try again in a moment.");
+    // Wait for any pending save to complete (race condition prevention)
+    if (this.cache.isSaving || this.cache.pendingSave) {
+      await this.cache.flushPendingSave();
+      // Wait a small amount for isSaving to clear after flush
+      let retries = 10;
+      while (this.cache.isSaving && retries > 0) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+        retries--;
+      }
     }
 
     // Check if a clear operation is already in progress (prevent concurrent clears)

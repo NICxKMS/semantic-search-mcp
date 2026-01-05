@@ -194,12 +194,8 @@ export class EmbeddingProcessor {
     // Slice to target dimension
     const truncated = vector.slice(0, targetDim);
     
-    // Re-normalize (L2 normalization)
-    let norm = 0;
-    for (let i = 0; i < truncated.length; i++) {
-      norm += truncated[i] * truncated[i];
-    }
-    norm = Math.sqrt(norm);
+    // Re-normalize (L2 normalization) using shared utility
+    const norm = computeVectorNorm(truncated);
     
     if (norm > 0) {
       for (let i = 0; i < truncated.length; i++) {

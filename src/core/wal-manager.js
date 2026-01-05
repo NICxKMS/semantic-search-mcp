@@ -156,14 +156,6 @@ export class WalManager {
   }
 
   /**
-   * Backwards-compatible alias for cache directory ensure.
-   * @deprecated Prefer internal _ensureCacheDirectory().
-   */
-  async ensureCacheDirectory() {
-    return this._ensureCacheDirectory();
-  }
-
-  /**
    * Schedules a flush once per tick/short interval to batch appends.
    */
   _scheduleFlush() {
@@ -175,14 +167,6 @@ export class WalManager {
       // Fire-and-forget is safe: flush() is single-flight and drains the queue.
       void this.flush();
     }, this.flushDelayMs);
-  }
-
-  /**
-   * Backwards-compatible alias for flush scheduling.
-   * @deprecated Prefer internal _scheduleFlush().
-   */
-  scheduleFlush() {
-    return this._scheduleFlush();
   }
 
   /**

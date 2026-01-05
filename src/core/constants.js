@@ -102,3 +102,57 @@ export const BM25_K1 = 1.5;
 
 /** BM25 length normalization parameter */
 export const BM25_B = 0.75;
+
+// ============================================================================
+// Content Length Limits
+// ============================================================================
+
+/** Maximum content length for text chunking operations */
+export const MAX_CHUNK_CONTENT_LENGTH = 100000;
+
+/** Maximum content length for symbol extraction */
+export const MAX_SYMBOL_CONTENT_LENGTH = 100000;
+
+/** Maximum input length for cross-encoder reranking */
+export const MAX_CROSS_ENCODER_INPUT_LENGTH = 512;
+
+/** Maximum preprocessed query length */
+export const MAX_PREPROCESSED_QUERY_LENGTH = 10000;
+
+/** Maximum query length for symbol search */
+export const MAX_SYMBOL_QUERY_LENGTH_SEARCH = 200;
+
+// ============================================================================
+// Processing Limits
+// ============================================================================
+
+/** Default target tokens per chunk */
+export const DEFAULT_TARGET_TOKENS = 400;
+
+/** Batch size for file hash operations */
+export const HASH_BATCH_SIZE = 500;
+
+/** Maximum iterations when walking parent AST nodes */
+export const MAX_PARENT_ITERATIONS = 100;
+
+/** Maximum symbols to extract per content chunk */
+export const MAX_SYMBOLS_PER_CHUNK = 500;
+
+/** Maximum symbols per file during symbol search */
+export const MAX_SYMBOLS_PER_FILE = 200;
+
+/** Maximum total symbols in symbol index */
+export const MAX_TOTAL_SYMBOLS = 50000;
+
+// ============================================================================
+// Streaming Thresholds
+// ============================================================================
+
+/** Vector count threshold for switching to streaming writes */
+export const STREAMING_THRESHOLD = 10000;
+
+/** Number of vectors to write at a time during streaming */
+export const STREAMING_CHUNK_SIZE = 1000;
+
+/** Yield to event loop after this many vectors */
+export const STREAMING_YIELD_INTERVAL = 10000;

@@ -79,7 +79,8 @@ export class HybridSearch {
       
       try {
         this.bm25 = new BM25();
-        const documents = vectorStore.map(chunk => chunk.content);
+        const activeVectors = vectorStore.filter(chunk => chunk !== null);
+        const documents = activeVectors.map(chunk => chunk.content);
         this.bm25.index(documents);
         this.lastVectorStoreSize = vectorStore.length;
       } finally {
@@ -146,18 +147,21 @@ export class HybridSearch {
       };
     }
 
+    // Filter out null entries from FIFO eviction first
+    const activeVectors = vectorStore.filter(chunk => chunk !== null);
+    
     // Pre-build chunk → index Map for O(1) lookup
     const chunkToIndex = new Map();
-    for (let i = 0; i < vectorStore.length; i++) {
-      chunkToIndex.set(vectorStore[i], i);
+    for (let i = 0; i < activeVectors.length; i++) {
+      chunkToIndex.set(activeVectors[i], i);
     }
 
     // Filter out chunks with paths outside the search directory
     const searchDirectory = this.config.searchDirectory;
-    let searchableStore = vectorStore.filter(chunk =>
+    let searchableStore = activeVectors.filter(chunk =>
       isPathWithinDirectory(chunk.file, searchDirectory)
     );
-    let filteredCount = vectorStore.length - searchableStore.length;
+    let filteredCount = activeVectors.length - searchableStore.length;
     
     // Optional file type filtering
     if (options.fileTypes && options.fileTypes.length > 0) {

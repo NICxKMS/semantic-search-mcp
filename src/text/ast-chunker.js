@@ -8,7 +8,7 @@
 import { treeSitterPool, LANG_FAMILY } from "./tree-sitter-pool.js";
 import { estimateTokens } from "./tokenizer.js";
 import { createLogger } from "../utils/logger.js";
-import { MAX_AST_DEPTH } from "../core/constants.js";
+import { MAX_AST_DEPTH, MAX_PARENT_ITERATIONS, DEFAULT_TARGET_TOKENS } from "../core/constants.js";
 
 const log = createLogger('ASTChunker');
 
@@ -21,7 +21,7 @@ const log = createLogger('ASTChunker');
  * @returns {Promise<Array<{text: string, startLine: number, endLine: number, symbolName: string, symbolType: string, tokenCount: number}>|null>}
  */
 export async function astChunk(code, ext, options = {}) {
-  const { targetTokens = 400 } = options;
+  const { targetTokens = DEFAULT_TARGET_TOKENS } = options;
 
   // Check if language supported
   if (!treeSitterPool.isSupported(ext)) {
@@ -159,8 +159,6 @@ function extractChunk(node, code, family) {
  * Extract parent class/function context for nested methods
  * @private
  */
-const MAX_PARENT_ITERATIONS = 100; // Prevent infinite loop on malformed AST
-
 function extractParentContext(node, family) {
   const result = { name: null, type: null };
   

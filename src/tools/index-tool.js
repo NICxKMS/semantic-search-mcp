@@ -53,9 +53,10 @@ export async function handleToolCall(request, indexer) {
   }
   
   const vectorStore = indexer.cache.getVectorStore();
+  const activeVectors = vectorStore.filter(v => v !== null);
   const stats = {
-    totalChunks: result?.totalChunks ?? vectorStore.length,
-    totalFiles: result?.totalFiles ?? new Set(vectorStore.map(v => v.file)).size,
+    totalChunks: result?.totalChunks ?? activeVectors.length,
+    totalFiles: result?.totalFiles ?? new Set(activeVectors.map(v => v.file)).size,
     filesProcessed: result?.filesProcessed ?? 0,
     chunksCreated: result?.chunksCreated ?? 0
   };

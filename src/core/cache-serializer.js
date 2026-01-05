@@ -18,11 +18,15 @@ import path from "path";
 import { encode, decode } from "@msgpack/msgpack";
 import { computeVectorNorm } from "../utils/vector-math.js";
 import { cacheLog as log } from "../utils/logger.js";
+import {
+  STREAMING_THRESHOLD,
+  STREAMING_CHUNK_SIZE,
+  STREAMING_YIELD_INTERVAL
+} from "./constants.js";
 
-// Streaming write thresholds
-const STREAMING_THRESHOLD = 10000; // Use streaming for >10000 vectors
-const CHUNK_SIZE = 1000; // Write 1000 vectors at a time
-const YIELD_INTERVAL = 10000; // Yield to event loop every 10000 vectors
+// Alias for backward compatibility within this module
+const CHUNK_SIZE = STREAMING_CHUNK_SIZE;
+const YIELD_INTERVAL = STREAMING_YIELD_INTERVAL;
 
 // Security: Dangerous path patterns (checked regardless of project root)
 const DANGEROUS_PATH_PATTERNS = [

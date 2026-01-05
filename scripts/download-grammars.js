@@ -270,16 +270,21 @@ export async function downloadGrammar(name, options = {}) {
   }
 
   // Check if already exists (skip if not forcing)
-  if (!force && fs.existsSync(destPath)) {
-    const stats = fs.statSync(destPath);
-    if (stats.size > 10000) {
-      // Valid WASM should be > 10KB
-      if (!silent) {
-        console.log(
-          `[OK] ${name}: Already exists (${formatBytes(stats.size)})`
-        );
+  if (!force) {
+    try {
+      await fs.promises.access(destPath, fs.constants.F_OK);
+      const stats = await fs.promises.stat(destPath);
+      if (stats.size > 10000) {
+        // Valid WASM should be > 10KB
+        if (!silent) {
+          console.log(
+            `[OK] ${name}: Already exists (${formatBytes(stats.size)})`
+          );
+        }
+        return { name, status: "exists", size: stats.size };
       }
-      return { name, status: "exists", size: stats.size };
+    } catch {
+      // File doesn't exist, proceed with download
     }
   }
 
@@ -323,10 +328,8 @@ export async function downloadGrammar(name, options = {}) {
  * @returns {Promise<object[]>}
  */
 export async function downloadGrammars(names = null, options = {}) {
-  // Ensure grammars directory exists
-  if (!fs.existsSync(GRAMMAR_DIR)) {
-    fs.mkdirSync(GRAMMAR_DIR, { recursive: true });
-  }
+  // Ensure grammars directory exists (async, idempotent with recursive: true)
+  await fs.promises.mkdir(GRAMMAR_DIR, { recursive: true });
 
   const toDownload = names || getAllGrammarNames();
   const results = [];

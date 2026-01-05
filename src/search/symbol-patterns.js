@@ -8,11 +8,10 @@
  * Additional iteration limits prevent CPU exhaustion on adversarial inputs
  */
 
-// Maximum symbols to extract per content chunk (prevents CPU exhaustion)
-const MAX_SYMBOLS_PER_CHUNK = 500;
-
-// Maximum content length to process (skip very large chunks)
-const MAX_CONTENT_LENGTH = 100000;
+import {
+  MAX_SYMBOLS_PER_CHUNK,
+  MAX_SYMBOL_CONTENT_LENGTH
+} from "../core/constants.js";
 
 /**
  * Comprehensive language-specific patterns for extracting symbol definitions
@@ -121,7 +120,7 @@ function splitIdentifier(text) {
  * Extract symbols from content for pre-indexing
  * Returns lowercase symbol words for fast matching during search
  * 
- * Security: Limited to MAX_SYMBOLS_PER_CHUNK and MAX_CONTENT_LENGTH to prevent
+ * Security: Limited to MAX_SYMBOLS_PER_CHUNK and MAX_SYMBOL_CONTENT_LENGTH to prevent
  * CPU exhaustion on adversarial inputs (CWE-400 mitigation)
  * 
  * @param {string} content - Chunk content
@@ -130,7 +129,7 @@ function splitIdentifier(text) {
  */
 export function extractSymbols(content, ext = 'js') {
   // Security: Skip very large content
-  if (!content || content.length > MAX_CONTENT_LENGTH) {
+  if (!content || content.length > MAX_SYMBOL_CONTENT_LENGTH) {
     return [];
   }
   

@@ -86,6 +86,10 @@ export class ResultFuser {
     const semanticWeight = adjustments.semanticWeight;
     const fusedResults = weightedScoreFusion(semanticResults, bm25Filtered, semanticWeight);
 
+    // Performance Note: These 4 Maps are intentionally created per-call.
+    // They enable O(1) lookups in the hot loop below, which is more important
+    // than avoiding Map allocation. The arrays are typically small (<100 items),
+    // so the allocation cost is negligible compared to O(n) find() calls.
     // Pre-build score lookup Maps for O(1) access
     const semResultMap = new Map(semanticResults.map(r => [r.index, r]));
     const bm25ResultMap = new Map(bm25Filtered.map(r => [r.index, r]));

@@ -15,6 +15,7 @@
 
 import { pipeline } from "@huggingface/transformers";
 import { createLogger } from "../utils/logger.js";
+import { MAX_CROSS_ENCODER_INPUT_LENGTH } from "../core/constants.js";
 
 const log = createLogger('CrossEncoder');
 
@@ -25,7 +26,6 @@ let modelLoaded = false;
 
 // Configuration
 const DEFAULT_MODEL = "Xenova/ms-marco-MiniLM-L-6-v2";
-const MAX_CONTENT_LENGTH = 512; // Truncate content to avoid memory issues
 
 /**
  * Lazy-load the cross-encoder model
@@ -108,7 +108,7 @@ export async function rerankResults(query, candidates, topK = 10) {
     // Cross-encoder expects { text: query, text_pair: document }
     const pairs = candidates.map(c => ({
       text: query,
-      text_pair: (c.content || "").slice(0, MAX_CONTENT_LENGTH)
+      text_pair: (c.content || "").slice(0, MAX_CROSS_ENCODER_INPUT_LENGTH)
     }));
 
     // Score all pairs in batch
