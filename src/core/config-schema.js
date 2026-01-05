@@ -230,6 +230,16 @@ export const SCHEMA = {
     type: 'number',
     min: 0,
     max: 16
+  },
+  usePipeline: {
+    default: true,  // ADR-002: Pipeline decoupling for GPU utilization improvement
+    type: 'boolean'
+  },
+  pipelinePrefetchDepth: {
+    default: 3,  // ADR-002: Number of batches to pre-tokenize (increased for GPU utilization)
+    type: 'number',
+    min: 1,
+    max: 8
   }
 };
 

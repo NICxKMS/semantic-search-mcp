@@ -1,6 +1,7 @@
 import { EmbeddingProcessor, DeviceType } from './processor.js';
 import { gpuLog as log } from '../utils/logger.js';
 import { AsyncBatchQueue } from '../utils/async-queue.js';
+import { PipelineCoordinator } from './pipeline-coordinator.js';
 import path from 'path';
 import fs from 'fs/promises';
 
@@ -108,12 +109,24 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
     this.batchSize = null;
     this.batchConcurrency = null;
     
+    // Pipeline mode properties (ADR-002)
+    this.usePipeline = null;
+    this.pipelinePrefetchDepth = null;
+    this.pipeline = null;
+    this.tokenizer = null;
+    this.model = null;
+    
     // Now assign actual values
     this.device = config.device || DeviceType.GPU;
     this.deviceId = config.gpuId ?? 0;
     this.dtype = config.dtype || (this.device === DeviceType.GPU ? 'fp16' : 'fp32');
     this.batchSize = config.embeddingBatchSize || 32;
     this.batchConcurrency = config.batchConcurrency || 3;
+    
+    // Pipeline mode configuration (ADR-002: GPU Pipeline Decoupling)
+    // Defaults to true for improved GPU utilization (40% → 70-85%)
+    this.usePipeline = config.usePipeline !== false;  // Default: true
+    this.pipelinePrefetchDepth = config.pipelinePrefetchDepth || 3;  // Increased from 2 for better GPU saturation
     
     /**
      * Fix #4: Lazy async cache directory creation promise.
@@ -157,7 +170,7 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
   // ============ Initialization Override ============
 
   /**
-   * Initialize the GPU processor with CPU pre-warming
+   * Initialize the GPU processor with CPU pre-warming and pipeline setup
    * Starts CPU module loading in background to reduce fallback latency
    * @returns {Promise<void>}
    */
@@ -168,6 +181,48 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
     
     // Call parent initialize (loads GPU model)
     await super.initialize();
+    
+    // Initialize pipeline mode if enabled (ADR-002)
+    if (this.usePipeline) {
+      await this._initializePipeline();
+    }
+  }
+
+  /**
+   * Initialize pipeline coordinator for decoupled tokenization/inference
+   * Extracts tokenizer and model from the embedder for separate stage control
+   * @private
+   * @returns {Promise<void>}
+   */
+  async _initializePipeline() {
+    try {
+      // Extract tokenizer and model from the embedder pipeline
+      // The transformers.js pipeline stores these as properties
+      if (!this.embedder.tokenizer || !this.embedder.model) {
+        log.warn('Pipeline mode: tokenizer or model not accessible, falling back to serial mode');
+        this.usePipeline = false;
+        return;
+      }
+      
+      this.tokenizer = this.embedder.tokenizer;
+      this.model = this.embedder.model;
+      
+      // Create pipeline coordinator
+      this.pipeline = new PipelineCoordinator(this.tokenizer, this.model, {
+        prefetchDepth: this.pipelinePrefetchDepth,
+        pooling: 'mean',
+        maxLength: 512,
+        embeddingDimension: this.config.embeddingDimension,
+        verbose: this.config.verbose
+      });
+      
+      log.info(`[GPU] Pipeline mode enabled (prefetchDepth: ${this.pipelinePrefetchDepth})`);
+    } catch (error) {
+      // Pipeline init is optional - fall back to serial mode on failure
+      log.warn(`Pipeline initialization failed, using serial mode: ${error.message}`);
+      this.usePipeline = false;
+      this.pipeline = null;
+    }
   }
 
   /**
@@ -262,7 +317,9 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
   async getPipelineOptions() {
     const sessionOptions = {
       graphOptimizationLevel: 'all',
-      executionMode: 'sequential',
+      // Enable parallel execution for better GPU utilization unless explicitly disabled
+      // ONNX_SEQUENTIAL=1 forces sequential mode for debugging or memory-constrained systems
+      executionMode: process.env.ONNX_SEQUENTIAL ? 'sequential' : 'parallel',
       enableMemPattern: false,
     };
 
@@ -326,7 +383,7 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
       return;
     }
     
-    const candidates = [16, 32, 64, 96, 128];  // Warp-aligned sizes (multiples of 32)
+    const candidates = [32, 64, 96, 128, 192, 256];  // Warp-aligned sizes for better GPU saturation
     const testIterations = 3; // Average over 3 runs for stability
     
     let bestSize = 32;
@@ -407,10 +464,90 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
   }
 
   /**
-   * Process chunks in batches with async queue for overlapping execution
-   * Allows 2-3 batches in-flight simultaneously for 15-20% throughput improvement
+   * Process chunks in batches with optimal strategy
+   * Uses pipeline mode (ADR-002) for improved GPU utilization when enabled
    */
   async processChunks(chunks) {
+    // Use pipeline mode if enabled and initialized
+    if (this.usePipeline && this.pipeline) {
+      return this._processWithPipeline(chunks);
+    }
+    // Fallback to original async queue mode
+    return this._processWithAsyncQueue(chunks);
+  }
+
+  /**
+   * Process chunks using pipeline-decoupled tokenization/inference (ADR-002)
+   * Overlaps CPU tokenization with GPU inference for 70-85% GPU utilization
+   * @private
+   */
+  async _processWithPipeline(chunks) {
+    const totalBatches = Math.ceil(chunks.length / this.batchSize);
+    log.debug(`[Pipeline] Processing ${chunks.length} chunks in ${totalBatches} batches`);
+    
+    const startTime = performance.now();
+    
+    // Create batches of chunks
+    const chunkBatches = [];
+    for (let i = 0; i < chunks.length; i += this.batchSize) {
+      chunkBatches.push(chunks.slice(i, i + this.batchSize));
+    }
+    
+    // Extract text arrays for each batch
+    const textBatches = chunkBatches.map(batch => batch.map(c => c.text));
+    
+    try {
+      // Process all batches through pipeline with tokenization/inference overlap
+      const embeddingBatches = await this.pipeline.processBatches(textBatches);
+      
+      // Assign embeddings back to chunk results
+      const results = this._assignEmbeddingsToChunks(chunkBatches, embeddingBatches);
+      
+      const elapsed = performance.now() - startTime;
+      const stats = this.pipeline.getStats();
+      log.debug(`[Pipeline] Completed in ${elapsed.toFixed(0)}ms (efficiency: ${(stats.pipeline.pipelineEfficiency * 100).toFixed(1)}%)`);
+      
+      return results;
+    } catch (error) {
+      // Pipeline failed - fall back to async queue mode
+      log.warn(`[Pipeline] Error: ${error.message}, falling back to async queue mode`);
+      this.usePipeline = false;  // Disable for rest of session
+      return this._processWithAsyncQueue(chunks);
+    }
+  }
+
+  /**
+   * Assign embeddings from pipeline to chunk result objects
+   * @private
+   */
+  _assignEmbeddingsToChunks(chunkBatches, embeddingBatches) {
+    const results = [];
+    
+    for (let batchIdx = 0; batchIdx < chunkBatches.length; batchIdx++) {
+      const chunks = chunkBatches[batchIdx];
+      const embeddings = embeddingBatches[batchIdx];
+      
+      for (let i = 0; i < chunks.length; i++) {
+        const chunk = chunks[i];
+        const embedding = embeddings[i];
+        
+        if (embedding && embedding.vector) {
+          results.push(this.buildSuccessResult(chunk, embedding.vector, embedding.norm));
+        } else {
+          results.push(this.buildErrorResult(chunk, new Error('Pipeline returned empty embedding')));
+        }
+      }
+    }
+    
+    return results;
+  }
+
+  /**
+   * Process chunks using async queue with circuit breaker (original mode)
+   * Allows 2-3 batches in-flight simultaneously for 15-20% throughput improvement
+   * @private
+   */
+  async _processWithAsyncQueue(chunks) {
     const queue = new AsyncBatchQueue(this.batchConcurrency);
     const totalBatches = Math.ceil(chunks.length / this.batchSize);
     
@@ -578,6 +715,18 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
   }
 
   getDescription() {
-    return `${this.device.toUpperCase()} (id: ${this.deviceId}, dtype: ${this.dtype}, batch: ${this.batchSize}, concurrency: ${this.batchConcurrency})`;
+    const pipelineInfo = this.usePipeline ? `, pipeline: prefetch=${this.pipelinePrefetchDepth}` : '';
+    return `${this.device.toUpperCase()} (id: ${this.deviceId}, dtype: ${this.dtype}, batch: ${this.batchSize}, concurrency: ${this.batchConcurrency}${pipelineInfo})`;
+  }
+
+  /**
+   * Get pipeline statistics for monitoring
+   * @returns {object|null} Pipeline stats or null if not using pipeline mode
+   */
+  getPipelineStats() {
+    if (!this.usePipeline || !this.pipeline) {
+      return null;
+    }
+    return this.pipeline.getStats();
   }
 }

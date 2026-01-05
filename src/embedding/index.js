@@ -8,6 +8,11 @@ export { EmbeddingProcessor, DeviceType } from './processor.js';
 export { CpuEmbeddingProcessor } from './cpu-processor.js';
 export { GpuEmbeddingProcessor } from './gpu-processor.js';
 
+// Pipeline decoupling exports (ADR-002)
+export { TokenizationStage } from './tokenization-stage.js';
+export { InferenceStage } from './inference-stage.js';
+export { PipelineCoordinator } from './pipeline-coordinator.js';
+
 // Import DeviceType for internal use
 import { DeviceType } from './processor.js';
 

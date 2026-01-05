@@ -61,7 +61,7 @@
   "cacheDirectory": ".workspace-semantic-index-cache",
   "watchFiles": true,
   "verbose": false,
-  "embeddingModel": "Xenova/all-MiniLM-L6-v2",
+  "embeddingModel": "Xenova/bge-base-en-v1.5",
   "embeddingBatchSize": 32,
   "semanticWeight": 0.7,
   "exactMatchBoost": 1.5,

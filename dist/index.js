@@ -660,6 +660,18 @@ var SCHEMA = {
     type: "number",
     min: 0,
     max: 16
+  },
+  usePipeline: {
+    default: true,
+    // ADR-002: Pipeline decoupling for GPU utilization improvement
+    type: "boolean"
+  },
+  pipelinePrefetchDepth: {
+    default: 2,
+    // ADR-002: Number of batches to pre-tokenize
+    type: "number",
+    min: 1,
+    max: 8
   }
 };
 var DEPRECATED_OPTIONS = {
@@ -2209,6 +2221,391 @@ var AsyncBatchQueue = class {
   }
 };
 
+// src/embedding/tokenization-stage.js
+var TokenizationStage = class {
+  /**
+   * @param {object} tokenizer - HuggingFace tokenizer instance
+   * @param {object} options - Configuration options
+   * @param {number} [options.maxLength=512] - Maximum sequence length
+   * @param {boolean} [options.verbose=false] - Enable verbose logging
+   */
+  constructor(tokenizer, options = {}) {
+    if (!tokenizer) {
+      throw new Error("TokenizationStage requires a tokenizer instance");
+    }
+    this.tokenizer = tokenizer;
+    this.maxLength = options.maxLength || 512;
+    this.verbose = options.verbose || false;
+    this.stats = {
+      tokensProcessed: 0,
+      batchesProcessed: 0,
+      totalTimeMs: 0
+    };
+  }
+  /**
+   * Tokenize a batch of texts asynchronously
+   * 
+   * @param {string[]} texts - Array of texts to tokenize
+   * @returns {Promise<{input_ids: object, attention_mask: object}>} Tokenized tensors
+   */
+  async tokenize(texts) {
+    if (!texts || texts.length === 0) {
+      throw new Error("TokenizationStage.tokenize requires non-empty texts array");
+    }
+    const startTime = performance.now();
+    try {
+      const result = await this.tokenizer(texts, {
+        padding: true,
+        truncation: true,
+        max_length: this.maxLength,
+        return_tensors: "ort"
+        // Direct ONNX runtime tensors for GPU
+      });
+      const elapsed = performance.now() - startTime;
+      this.stats.tokensProcessed += texts.length;
+      this.stats.batchesProcessed++;
+      this.stats.totalTimeMs += elapsed;
+      if (this.verbose) {
+        gpuLog.debug(`[TokenizationStage] Tokenized ${texts.length} texts in ${elapsed.toFixed(1)}ms`);
+      }
+      return result;
+    } catch (error) {
+      gpuLog.error(`[TokenizationStage] Tokenization failed: ${error.message}`);
+      throw error;
+    }
+  }
+  /**
+   * Get tokenization statistics
+   * @returns {object} Statistics object
+   */
+  getStats() {
+    return {
+      ...this.stats,
+      avgTimePerBatch: this.stats.batchesProcessed > 0 ? this.stats.totalTimeMs / this.stats.batchesProcessed : 0
+    };
+  }
+  /**
+   * Reset statistics
+   */
+  resetStats() {
+    this.stats = {
+      tokensProcessed: 0,
+      batchesProcessed: 0,
+      totalTimeMs: 0
+    };
+  }
+};
+
+// src/embedding/inference-stage.js
+var InferenceStage = class {
+  /**
+   * @param {object} model - HuggingFace model instance
+   * @param {object} options - Configuration options
+   * @param {string} [options.pooling='mean'] - Pooling strategy
+   * @param {boolean} [options.normalize=true] - Apply L2 normalization
+   * @param {number} [options.embeddingDimension] - Target dimension for Matryoshka truncation
+   * @param {boolean} [options.verbose=false] - Enable verbose logging
+   */
+  constructor(model, options = {}) {
+    if (!model) {
+      throw new Error("InferenceStage requires a model instance");
+    }
+    this.model = model;
+    this.pooling = options.pooling || "mean";
+    this.normalize = options.normalize !== false;
+    this.embeddingDimension = options.embeddingDimension || null;
+    this.verbose = options.verbose || false;
+    this.stats = {
+      inferencesRun: 0,
+      totalTimeMs: 0,
+      embeddingsGenerated: 0
+    };
+  }
+  /**
+   * Run inference with pre-tokenized input
+   * 
+   * @param {object} tokenized - Pre-tokenized tensors {input_ids, attention_mask}
+   * @returns {Promise<{vector: Float32Array, norm: number}[]>} Array of embeddings
+   */
+  async infer(tokenized) {
+    if (!tokenized || !tokenized.input_ids) {
+      throw new Error("InferenceStage.infer requires tokenized input with input_ids");
+    }
+    const startTime = performance.now();
+    try {
+      const output = await this.model(tokenized);
+      const embeddings = this._pool(output, tokenized.attention_mask);
+      const elapsed = performance.now() - startTime;
+      this.stats.inferencesRun++;
+      this.stats.totalTimeMs += elapsed;
+      this.stats.embeddingsGenerated += embeddings.length;
+      if (this.verbose) {
+        gpuLog.debug(`[InferenceStage] Generated ${embeddings.length} embeddings in ${elapsed.toFixed(1)}ms`);
+      }
+      return embeddings;
+    } catch (error) {
+      gpuLog.error(`[InferenceStage] Inference failed: ${error.message}`);
+      throw error;
+    }
+  }
+  /**
+   * Apply pooling strategy to model output
+   * 
+   * @param {object} output - Model output with last_hidden_state
+   * @param {object} attentionMask - Attention mask tensor
+   * @returns {{vector: Float32Array, norm: number}[]} Pooled embeddings
+   * @private
+   */
+  _pool(output, attentionMask) {
+    const lastHiddenState = output.last_hidden_state || output;
+    const data = lastHiddenState.data;
+    const dims = lastHiddenState.dims;
+    const batchSize = dims[0];
+    const seqLength = dims[1];
+    const hiddenSize = dims[2];
+    const targetDim = this.embeddingDimension && this.embeddingDimension < hiddenSize ? this.embeddingDimension : hiddenSize;
+    const results = [];
+    const maskData = attentionMask?.data || null;
+    for (let b = 0; b < batchSize; b++) {
+      if (this.pooling === "mean") {
+        const vector = this._meanPool(data, maskData, b, seqLength, hiddenSize, targetDim);
+        const norm = this._normalizeVector(vector);
+        results.push({ vector, norm });
+      } else if (this.pooling === "cls") {
+        const vector = this._clsPool(data, b, seqLength, hiddenSize, targetDim);
+        const norm = this._normalizeVector(vector);
+        results.push({ vector, norm });
+      } else {
+        throw new Error(`Unknown pooling strategy: ${this.pooling}`);
+      }
+    }
+    return results;
+  }
+  /**
+   * Mean pooling with attention mask
+   * 
+   * @param {Float32Array} data - Hidden state data
+   * @param {Float32Array|null} maskData - Attention mask data
+   * @param {number} batchIdx - Batch index
+   * @param {number} seqLength - Sequence length
+   * @param {number} hiddenSize - Hidden dimension size
+   * @param {number} targetDim - Target output dimension
+   * @returns {Float32Array} Mean-pooled vector
+   * @private
+   */
+  _meanPool(data, maskData, batchIdx, seqLength, hiddenSize, targetDim) {
+    const vector = new Float32Array(targetDim);
+    let tokenCount = 0;
+    for (let s = 0; s < seqLength; s++) {
+      const maskIdx = batchIdx * seqLength + s;
+      const isRealToken = maskData ? maskData[maskIdx] > 0 : true;
+      if (isRealToken) {
+        tokenCount++;
+        const tokenStart = (batchIdx * seqLength + s) * hiddenSize;
+        for (let h = 0; h < targetDim; h++) {
+          vector[h] += data[tokenStart + h];
+        }
+      }
+    }
+    if (tokenCount > 0) {
+      for (let h = 0; h < targetDim; h++) {
+        vector[h] /= tokenCount;
+      }
+    }
+    return vector;
+  }
+  /**
+   * CLS token pooling (first token)
+   * 
+   * @param {Float32Array} data - Hidden state data
+   * @param {number} batchIdx - Batch index
+   * @param {number} seqLength - Sequence length
+   * @param {number} hiddenSize - Hidden dimension size
+   * @param {number} targetDim - Target output dimension
+   * @returns {Float32Array} CLS token vector
+   * @private
+   */
+  _clsPool(data, batchIdx, seqLength, hiddenSize, targetDim) {
+    const vector = new Float32Array(targetDim);
+    const clsStart = batchIdx * seqLength * hiddenSize;
+    for (let h = 0; h < targetDim; h++) {
+      vector[h] = data[clsStart + h];
+    }
+    return vector;
+  }
+  /**
+   * L2 normalize vector in-place
+   * 
+   * @param {Float32Array} vector - Vector to normalize
+   * @returns {number} The L2 norm before normalization
+   * @private
+   */
+  _normalizeVector(vector) {
+    const norm = computeVectorNorm(vector);
+    if (this.normalize && norm > 0) {
+      for (let i = 0; i < vector.length; i++) {
+        vector[i] /= norm;
+      }
+    }
+    return norm;
+  }
+  /**
+   * Get inference statistics
+   * @returns {object} Statistics object
+   */
+  getStats() {
+    return {
+      ...this.stats,
+      avgTimePerInference: this.stats.inferencesRun > 0 ? this.stats.totalTimeMs / this.stats.inferencesRun : 0
+    };
+  }
+  /**
+   * Reset statistics
+   */
+  resetStats() {
+    this.stats = {
+      inferencesRun: 0,
+      totalTimeMs: 0,
+      embeddingsGenerated: 0
+    };
+  }
+};
+
+// src/embedding/pipeline-coordinator.js
+var PipelineCoordinator = class {
+  /**
+   * @param {object} tokenizer - HuggingFace tokenizer instance
+   * @param {object} model - HuggingFace model instance  
+   * @param {object} options - Configuration options
+   * @param {number} [options.prefetchDepth=2] - Number of batches to pre-tokenize
+   * @param {string} [options.pooling='mean'] - Pooling strategy for embeddings
+   * @param {number} [options.maxLength=512] - Maximum sequence length
+   * @param {number} [options.embeddingDimension] - Target dimension for Matryoshka truncation
+   * @param {boolean} [options.verbose=false] - Enable verbose logging
+   */
+  constructor(tokenizer, model, options = {}) {
+    if (!tokenizer) {
+      throw new Error("PipelineCoordinator requires a tokenizer instance");
+    }
+    if (!model) {
+      throw new Error("PipelineCoordinator requires a model instance");
+    }
+    this.prefetchDepth = options.prefetchDepth || 2;
+    this.verbose = options.verbose || false;
+    this.tokenStage = new TokenizationStage(tokenizer, {
+      maxLength: options.maxLength || 512,
+      verbose: options.verbose
+    });
+    this.inferStage = new InferenceStage(model, {
+      pooling: options.pooling || "mean",
+      normalize: true,
+      embeddingDimension: options.embeddingDimension,
+      verbose: options.verbose
+    });
+    this.tokenQueue = [];
+    this.stats = {
+      batchesProcessed: 0,
+      totalTimeMs: 0,
+      overlapTimeMs: 0,
+      // Time saved by overlapping
+      pipelineEfficiency: 0
+      // Ratio of overlap time to total time
+    };
+  }
+  /**
+   * Process multiple batches with pipeline overlap
+   * 
+   * @param {string[][]} batches - Array of text batches
+   * @returns {Promise<{vector: Float32Array, norm: number}[][]>} Embeddings per batch
+   */
+  async processBatches(batches) {
+    if (!batches || batches.length === 0) {
+      return [];
+    }
+    const startTime = performance.now();
+    const results = [];
+    this.tokenQueue = new Array(batches.length);
+    const prefetchCount = Math.min(this.prefetchDepth, batches.length);
+    for (let i = 0; i < prefetchCount; i++) {
+      this._prefetchTokenize(batches[i], i);
+    }
+    if (this.verbose) {
+      gpuLog.debug(`[PipelineCoordinator] Processing ${batches.length} batches (prefetchDepth: ${this.prefetchDepth})`);
+    }
+    for (let i = 0; i < batches.length; i++) {
+      const nextBatchIdx = i + this.prefetchDepth;
+      if (nextBatchIdx < batches.length) {
+        this._prefetchTokenize(batches[nextBatchIdx], nextBatchIdx);
+      }
+      const tokenized = await this.tokenQueue[i];
+      const embeddings = await this.inferStage.infer(tokenized);
+      results.push(embeddings);
+      if (this.verbose && (i + 1) % 10 === 0) {
+        gpuLog.debug(`[PipelineCoordinator] Processed ${i + 1}/${batches.length} batches`);
+      }
+    }
+    const elapsed = performance.now() - startTime;
+    this.stats.batchesProcessed += batches.length;
+    this.stats.totalTimeMs += elapsed;
+    const tokenStats = this.tokenStage.getStats();
+    const inferStats = this.inferStage.getStats();
+    if (tokenStats.totalTimeMs > 0 && inferStats.totalTimeMs > 0) {
+      const serialTime = tokenStats.totalTimeMs + inferStats.totalTimeMs;
+      this.stats.overlapTimeMs += Math.max(0, serialTime - elapsed);
+      this.stats.pipelineEfficiency = this.stats.overlapTimeMs / this.stats.totalTimeMs;
+    }
+    return results;
+  }
+  /**
+   * Start tokenization for a batch asynchronously (non-blocking)
+   * 
+   * @param {string[]} batch - Text batch to tokenize
+   * @param {number} index - Batch index
+   * @private
+   */
+  _prefetchTokenize(batch, index) {
+    this.tokenQueue[index] = this.tokenStage.tokenize(batch);
+  }
+  /**
+   * Get combined pipeline statistics
+   * @returns {object} Statistics from all stages
+   */
+  getStats() {
+    return {
+      pipeline: { ...this.stats },
+      tokenization: this.tokenStage.getStats(),
+      inference: this.inferStage.getStats()
+    };
+  }
+  /**
+   * Reset all statistics
+   */
+  resetStats() {
+    this.stats = {
+      batchesProcessed: 0,
+      totalTimeMs: 0,
+      overlapTimeMs: 0,
+      pipelineEfficiency: 0
+    };
+    this.tokenStage.resetStats();
+    this.inferStage.resetStats();
+  }
+  /**
+   * Get the underlying tokenization stage
+   * @returns {TokenizationStage}
+   */
+  getTokenizationStage() {
+    return this.tokenStage;
+  }
+  /**
+   * Get the underlying inference stage
+   * @returns {InferenceStage}
+   */
+  getInferenceStage() {
+    return this.inferStage;
+  }
+};
+
 // src/embedding/gpu-processor.js
 import path5 from "path";
 import fs6 from "fs/promises";
@@ -2288,11 +2685,18 @@ var GpuEmbeddingProcessor = class extends EmbeddingProcessor {
     this.dtype = null;
     this.batchSize = null;
     this.batchConcurrency = null;
+    this.usePipeline = null;
+    this.pipelinePrefetchDepth = null;
+    this.pipeline = null;
+    this.tokenizer = null;
+    this.model = null;
     this.device = config3.device || DeviceType.GPU;
     this.deviceId = config3.gpuId ?? 0;
     this.dtype = config3.dtype || (this.device === DeviceType.GPU ? "fp16" : "fp32");
     this.batchSize = config3.embeddingBatchSize || 32;
     this.batchConcurrency = config3.batchConcurrency || 3;
+    this.usePipeline = config3.usePipeline !== false;
+    this.pipelinePrefetchDepth = config3.pipelinePrefetchDepth || 2;
     this._cacheDirectoryPromise = null;
     this.circuitBreaker = new CircuitBreaker({
       threshold: config3.gpuFailureThreshold || 3,
@@ -2304,13 +2708,45 @@ var GpuEmbeddingProcessor = class extends EmbeddingProcessor {
   }
   // ============ Initialization Override ============
   /**
-   * Initialize the GPU processor with CPU pre-warming
+   * Initialize the GPU processor with CPU pre-warming and pipeline setup
    * Starts CPU module loading in background to reduce fallback latency
    * @returns {Promise<void>}
    */
   async initialize() {
     this._cpuPrewarmPromise = this._prewarmCpuFallback();
     await super.initialize();
+    if (this.usePipeline) {
+      await this._initializePipeline();
+    }
+  }
+  /**
+   * Initialize pipeline coordinator for decoupled tokenization/inference
+   * Extracts tokenizer and model from the embedder for separate stage control
+   * @private
+   * @returns {Promise<void>}
+   */
+  async _initializePipeline() {
+    try {
+      if (!this.embedder.tokenizer || !this.embedder.model) {
+        gpuLog.warn("Pipeline mode: tokenizer or model not accessible, falling back to serial mode");
+        this.usePipeline = false;
+        return;
+      }
+      this.tokenizer = this.embedder.tokenizer;
+      this.model = this.embedder.model;
+      this.pipeline = new PipelineCoordinator(this.tokenizer, this.model, {
+        prefetchDepth: this.pipelinePrefetchDepth,
+        pooling: "mean",
+        maxLength: 512,
+        embeddingDimension: this.config.embeddingDimension,
+        verbose: this.config.verbose
+      });
+      gpuLog.info(`[GPU] Pipeline mode enabled (prefetchDepth: ${this.pipelinePrefetchDepth})`);
+    } catch (error) {
+      gpuLog.warn(`Pipeline initialization failed, using serial mode: ${error.message}`);
+      this.usePipeline = false;
+      this.pipeline = null;
+    }
   }
   /**
    * Pre-warm CPU fallback module in background
@@ -2495,10 +2931,69 @@ var GpuEmbeddingProcessor = class extends EmbeddingProcessor {
     return results;
   }
   /**
-   * Process chunks in batches with async queue for overlapping execution
-   * Allows 2-3 batches in-flight simultaneously for 15-20% throughput improvement
+   * Process chunks in batches with optimal strategy
+   * Uses pipeline mode (ADR-002) for improved GPU utilization when enabled
    */
   async processChunks(chunks) {
+    if (this.usePipeline && this.pipeline) {
+      return this._processWithPipeline(chunks);
+    }
+    return this._processWithAsyncQueue(chunks);
+  }
+  /**
+   * Process chunks using pipeline-decoupled tokenization/inference (ADR-002)
+   * Overlaps CPU tokenization with GPU inference for 70-85% GPU utilization
+   * @private
+   */
+  async _processWithPipeline(chunks) {
+    const totalBatches = Math.ceil(chunks.length / this.batchSize);
+    gpuLog.debug(`[Pipeline] Processing ${chunks.length} chunks in ${totalBatches} batches`);
+    const startTime = performance.now();
+    const chunkBatches = [];
+    for (let i = 0; i < chunks.length; i += this.batchSize) {
+      chunkBatches.push(chunks.slice(i, i + this.batchSize));
+    }
+    const textBatches = chunkBatches.map((batch) => batch.map((c) => c.text));
+    try {
+      const embeddingBatches = await this.pipeline.processBatches(textBatches);
+      const results = this._assignEmbeddingsToChunks(chunkBatches, embeddingBatches);
+      const elapsed = performance.now() - startTime;
+      const stats = this.pipeline.getStats();
+      gpuLog.debug(`[Pipeline] Completed in ${elapsed.toFixed(0)}ms (efficiency: ${(stats.pipeline.pipelineEfficiency * 100).toFixed(1)}%)`);
+      return results;
+    } catch (error) {
+      gpuLog.warn(`[Pipeline] Error: ${error.message}, falling back to async queue mode`);
+      this.usePipeline = false;
+      return this._processWithAsyncQueue(chunks);
+    }
+  }
+  /**
+   * Assign embeddings from pipeline to chunk result objects
+   * @private
+   */
+  _assignEmbeddingsToChunks(chunkBatches, embeddingBatches) {
+    const results = [];
+    for (let batchIdx = 0; batchIdx < chunkBatches.length; batchIdx++) {
+      const chunks = chunkBatches[batchIdx];
+      const embeddings = embeddingBatches[batchIdx];
+      for (let i = 0; i < chunks.length; i++) {
+        const chunk = chunks[i];
+        const embedding = embeddings[i];
+        if (embedding && embedding.vector) {
+          results.push(this.buildSuccessResult(chunk, embedding.vector, embedding.norm));
+        } else {
+          results.push(this.buildErrorResult(chunk, new Error("Pipeline returned empty embedding")));
+        }
+      }
+    }
+    return results;
+  }
+  /**
+   * Process chunks using async queue with circuit breaker (original mode)
+   * Allows 2-3 batches in-flight simultaneously for 15-20% throughput improvement
+   * @private
+   */
+  async _processWithAsyncQueue(chunks) {
     const queue = new AsyncBatchQueue(this.batchConcurrency);
     const totalBatches = Math.ceil(chunks.length / this.batchSize);
     gpuLog.debug(`Processing ${chunks.length} chunks in ${totalBatches} batches (concurrency: ${this.batchConcurrency})`);
@@ -2629,7 +3124,18 @@ var GpuEmbeddingProcessor = class extends EmbeddingProcessor {
     return "GPU Processor";
   }
   getDescription() {
-    return `${this.device.toUpperCase()} (id: ${this.deviceId}, dtype: ${this.dtype}, batch: ${this.batchSize}, concurrency: ${this.batchConcurrency})`;
+    const pipelineInfo = this.usePipeline ? `, pipeline: prefetch=${this.pipelinePrefetchDepth}` : "";
+    return `${this.device.toUpperCase()} (id: ${this.deviceId}, dtype: ${this.dtype}, batch: ${this.batchSize}, concurrency: ${this.batchConcurrency}${pipelineInfo})`;
+  }
+  /**
+   * Get pipeline statistics for monitoring
+   * @returns {object|null} Pipeline stats or null if not using pipeline mode
+   */
+  getPipelineStats() {
+    if (!this.usePipeline || !this.pipeline) {
+      return null;
+    }
+    return this.pipeline.getStats();
   }
 };
 
