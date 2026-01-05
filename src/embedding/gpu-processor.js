@@ -176,9 +176,9 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
       // We don't instantiate the processor - just loading the module helps
       await import('./cpu-processor.js');
       log.debug('CPU fallback module pre-warmed');
-    } catch {
-      // Pre-warm is best-effort - ignore any errors
-      // GPU init must not be affected by CPU pre-warm failures
+    } catch (error) {
+      // Pre-warm is best-effort - GPU init must not be affected by CPU pre-warm failures
+      log.warn('CPU fallback pre-warm failed (non-critical)', { error: error.message });
     }
   }
   
@@ -217,8 +217,11 @@ export class GpuEmbeddingProcessor extends EmbeddingProcessor {
             `model_optimized_${sanitizedModel}_${this.device}_${this.dtype}.onnx`
           );
         } catch (err) {
-          // Silently skip if directory creation fails
-          // The feature is optional optimization only
+          // Cache directory creation is optional optimization - continue without it
+          log.warn('Cache directory creation failed (non-critical)', { 
+            directory: this.config.cacheDirectory, 
+            error: err.message 
+          });
           return null;
         }
       })();

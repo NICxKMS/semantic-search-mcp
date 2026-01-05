@@ -29,6 +29,47 @@ const WAL_COMPACT_SIZE_THRESHOLD = 10 * 1024 * 1024; // 10MB
 const WAL_COMPACT_ENTRY_THRESHOLD = 1000;
 
 /**
+ * WAL operation handlers. Each handler has:
+ * - validate(dataLen): Check if entry is valid
+ * - execute(key, dataBuffer, vectorStore, context): Process the entry
+ * @returns {boolean} true if entry counts as replayed
+ */
+const WAL_HANDLERS = {
+  [WAL_ENTRY_TYPES.ADD_EMBEDDING]: {
+    validate: (dataLen) => dataLen > 0,
+    execute: (key, dataBuffer, vectorStore) => {
+      const chunk = decode(dataBuffer);
+      // Convert vector back to Float32Array if needed
+      if (chunk.vector && !(chunk.vector instanceof Float32Array)) {
+        chunk.vector = new Float32Array(chunk.vector);
+      }
+      // Recompute norm if missing
+      if (chunk.norm === undefined && chunk.vector) {
+        chunk.norm = computeVectorNorm(chunk.vector);
+      }
+      vectorStore.addDirect(chunk);
+      return true;
+    }
+  },
+
+  [WAL_ENTRY_TYPES.DELETE_FILE]: {
+    validate: () => true,
+    execute: (key, dataBuffer, vectorStore) => {
+      vectorStore.removeFileDirect(key);
+      return true;
+    }
+  },
+
+  [WAL_ENTRY_TYPES.CHECKPOINT]: {
+    validate: () => true,
+    execute: (key, dataBuffer, vectorStore, context) => {
+      context.lastValidOffset = context.currentOffset;
+      return false;
+    }
+  }
+};
+
+/**
  * Manages Write-Ahead Log operations for crash recovery.
  * Provides append-only logging with CRC32 integrity checks.
  */
@@ -302,28 +343,18 @@ export class WalManager {
           break;
         }
         
-        // Apply the entry
-        if (type === WAL_ENTRY_TYPES.ADD_EMBEDDING && dataLen > 0) {
-          const chunk = decode(dataBuffer);
-          // Convert vector back to Float32Array if needed
-          if (chunk.vector && !(chunk.vector instanceof Float32Array)) {
-            chunk.vector = new Float32Array(chunk.vector);
+        // Apply the entry using handler dispatch
+        const handler = WAL_HANDLERS[type];
+        if (handler && handler.validate(dataLen)) {
+          const context = { lastValidOffset, currentOffset: offset };
+          const replayed = handler.execute(key, dataBuffer, vectorStore, context);
+          if (replayed) entriesReplayed++;
+          // Update lastValidOffset if checkpoint modified it
+          if (type === WAL_ENTRY_TYPES.CHECKPOINT) {
+            lastValidOffset = context.lastValidOffset;
           }
-          // Recompute norm if missing
-          if (chunk.norm === undefined && chunk.vector) {
-            chunk.norm = computeVectorNorm(chunk.vector);
-          }
-          // Add directly without triggering another WAL write
-          vectorStore.addDirect(chunk);
-          entriesReplayed++;
-        } else if (type === WAL_ENTRY_TYPES.DELETE_FILE) {
-          // Remove directly without triggering another WAL write
-          vectorStore.removeFileDirect(key);
-          entriesReplayed++;
-        } else if (type === WAL_ENTRY_TYPES.CHECKPOINT) {
-          // Checkpoint marks end of previous snapshot's WAL
-          // Reset counters as this is a clean state
-          lastValidOffset = offset;
+        } else if (!handler) {
+          log.warn(`Unknown WAL entry type: ${type} at offset ${entryStart}`);
         }
         
         lastValidOffset = offset;

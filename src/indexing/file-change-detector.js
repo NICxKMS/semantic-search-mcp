@@ -98,6 +98,39 @@ export class FileChangeDetector {
   }
 
   /**
+   * Batch update hashes after successful indexing.
+   * @param {Map<string, string>} fileHashMap - Map of file paths to hashes
+   */
+  updateHashes(fileHashMap) {
+    for (const [file, hash] of fileHashMap) {
+      this.cache.setFileHash(file, hash);
+    }
+  }
+
+  /**
+   * Delete a file's hash tracking.
+   * @param {string} file - File path to remove
+   */
+  deleteHash(file) {
+    this.cache.deleteFileHash(file);
+  }
+
+  /**
+   * Clear all tracked hashes (for force reindex).
+   */
+  clearAll() {
+    this.cache.fileHashes = new Map();
+  }
+
+  /**
+   * Get all tracked file paths.
+   * @returns {string[]} Array of tracked file paths
+   */
+  getTrackedFiles() {
+    return Array.from(this.cache.fileHashes.keys());
+  }
+
+  /**
    * Filter a list of files to only those that have changed.
    * Uses batch processing for efficiency with large file sets.
    * Security: Uses file handles to prevent TOCTOU race conditions (CWE-367)

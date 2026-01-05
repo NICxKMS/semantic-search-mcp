@@ -35,6 +35,9 @@ const CHUNK_CONCURRENCY = 8;
  * Maintains public API: indexAll(), indexFile(), setupFileWatcher()
  */
 export class CodebaseIndexer {
+  /** @type {AbortController|null} */
+  #abortController = null;
+
   /**
    * @param {Object} processor - EmbeddingProcessor instance
    * @param {Object} cache - Cache instance
@@ -79,6 +82,28 @@ export class CodebaseIndexer {
    */
   get watcherError() {
     return this.fileWatcher.lastError;
+  }
+
+  /**
+   * Abort the current indexing operation.
+   * @returns {void}
+   */
+  abort() {
+    if (this.#abortController) {
+      this.#abortController.abort();
+      log.info('Indexing aborted by user');
+    }
+  }
+
+  /**
+   * Check if indexing was aborted.
+   * @private
+   * @throws {Error} If indexing was aborted
+   */
+  #checkAborted() {
+    if (this.#abortController?.signal.aborted) {
+      throw new Error('Indexing aborted');
+    }
   }
 
   /**
@@ -260,6 +285,9 @@ export class CodebaseIndexer {
     const preCheck = await this._preIndexChecks(force);
     if (preCheck.skip) return preCheck.result;
 
+    // Initialize abort controller for clean cancellation
+    this.#abortController = new AbortController();
+
     const startTime = Date.now();
 
     try {
@@ -277,6 +305,7 @@ export class CodebaseIndexer {
       }
 
       // Phase 4: Process files
+      this.#checkAborted();
       const { adaptiveBatchSize, useWorkers } = await this._setupProcessingMode(files.length);
       const { totalChunks, processedFiles } = await this._processFileBatches(
         toProcess,
@@ -285,11 +314,23 @@ export class CodebaseIndexer {
       );
 
       // Phase 5: Post-processing
+      this.#checkAborted();
       await this._postProcess(startTime, totalChunks, useWorkers);
 
       return this._buildResult(processedFiles, unchanged, skipped, totalChunks, startTime);
+    } catch (error) {
+      if (error.message === 'Indexing aborted') {
+        log.info('Indexing was aborted, partial results may exist');
+        return {
+          skipped: false,
+          aborted: true,
+          message: 'Indexing aborted by user'
+        };
+      }
+      throw error;
     } finally {
       this.isIndexing = false;
+      this.#abortController = null;
     }
   }
 
@@ -310,7 +351,7 @@ export class CodebaseIndexer {
     if (force) {
       log.info("Force reindex requested: clearing cache");
       this.cache.setVectorStore([]);
-      this.cache.fileHashes = new Map();
+      this.changeDetector.clearAll();
     }
 
     log.info(`Starting optimized indexing in ${this.config.searchDirectory}...`);
@@ -451,7 +492,7 @@ export class CodebaseIndexer {
       },
       onFileDelete: (filePath) => {
         this.cache.removeFileFromStore(filePath);
-        this.cache.deleteFileHash(filePath);
+        this.changeDetector.deleteHash(filePath);
         this.cache.saveDebounced(2000);
       },
       shouldSkip: () => this.isIndexing
@@ -466,13 +507,13 @@ export class CodebaseIndexer {
    */
   _pruneDeletedFiles(currentFiles) {
     const currentFilesSet = new Set(currentFiles);
-    const cachedFiles = Array.from(this.cache.fileHashes.keys());
+    const cachedFiles = this.changeDetector.getTrackedFiles();
     let prunedCount = 0;
 
     for (const cachedFile of cachedFiles) {
       if (!currentFilesSet.has(cachedFile)) {
         this.cache.removeFileFromStore(cachedFile);
-        this.cache.deleteFileHash(cachedFile);
+        this.changeDetector.deletdeleteHash(cachedFile);
         prunedCount++;
       }
     }
@@ -534,6 +575,9 @@ export class CodebaseIndexer {
     log.info(`Processing ${filesToProcess.length} files (batch size: ${batchSize})`);
 
     for (let i = 0; i < filesToProcess.length; i += batchSize) {
+      // Check for abort before processing each batch
+      this.#checkAborted();
+
       const batch = filesToProcess.slice(i, i + batchSize);
       const allChunks = await this._chunkBatch(batch);
       
@@ -639,9 +683,7 @@ export class CodebaseIndexer {
       }
     }
 
-    for (const [file, hash] of fileHashes) {
-      this.cache.setFileHash(file, hash);
-    }
+    this.changeDetector.updateHashes(fileHashes);
 
     return storedCount;
   }

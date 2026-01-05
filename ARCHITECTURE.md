@@ -6,16 +6,73 @@ The Semantic Search MCP Server is organized into a domain-driven architecture un
 
 ```
 src/
-├── core/           # Core infrastructure (Config, Cache, WAL, VectorStore)
-├── embedding/      # Embedding generation (ONNX, GPU/CPU abstraction)
-├── indexing/       # File discovery, change detection, and worker management
-├── project/        # Project detection and ignore pattern logic
-├── search/         # Search logic (Hybrid, Semantic, RRF, Symbols)
-├── text/           # Text processing (Tree-sitter, Chunking)
-├── tools/          # MCP Tool definitions
-├── utils/          # Shared utilities (Logger, Paths)
-└── index.js        # Entry point
+├── index.js             # CLI entry point (minimal bootstrap)
+├── cli.js               # CLI argument parsing
+├── server.js            # MCP server initialization & lifecycle
+├── core/                # Core infrastructure
+│   ├── config.js        # Configuration loading
+│   ├── cache.js         # Embeddings cache with Float32Array
+│   ├── vector-store.js  # In-memory dense vector storage
+│   ├── wal-manager.js   # Write-ahead logging for crash recovery
+│   ├── service-factory.js # Dependency injection factory
+│   ├── rate-limiter.js  # Request rate limiting
+│   ├── shutdown.js      # Graceful shutdown coordination
+│   ├── messages.js      # Centralized error/log messages
+│   └── errors.js        # Error types and codes
+├── embedding/           # Embedding generation (ONNX, GPU/CPU)
+├── indexing/            # File discovery, change detection, workers
+├── project/             # Project detection and ignore patterns
+├── search/              # Search logic
+│   ├── hybrid-search.js # Orchestrates semantic + BM25 search
+│   ├── semantic-searcher.js # Vector similarity search
+│   ├── result-fuser.js  # RRF result combination
+│   ├── symbol-search.js # Symbol-based search
+│   └── bm25.js          # Keyword search
+├── text/                # Text processing (Tree-sitter, Chunking)
+├── tools/               # MCP Tool definitions
+│   └── registry.js      # Declarative tool registration
+├── types/               # Value objects and type definitions
+│   ├── index.js         # Type exports
+│   ├── search-context.js # Search context value object
+│   ├── file-with-hash.js # File with hash value object
+│   └── file-hash.js     # File hash value object
+└── utils/               # Shared utilities (Logger, Paths)
 ```
+
+## Entry Point Architecture
+
+The server uses a clean three-layer initialization:
+
+1. **`index.js`** (CLI Entry): Minimal bootstrap, delegates to server
+2. **`cli.js`** (Argument Parsing): Extracts workspace path from args
+3. **`server.js`** (Server Init): Creates MCP server, wires dependencies, starts lifecycle
+
+```
+index.js → cli.js → server.js → ServiceFactory → Components
+```
+
+### Dependency Injection
+
+**ServiceFactory** (`src/core/service-factory.js`) centralizes object creation:
+
+- Creates and wires all services (processor, cache, indexer, search, etc.)
+- Supports configuration overrides for testing
+- Eliminates tight coupling between components
+- Makes components independently testable
+
+```javascript
+const factory = new ServiceFactory({ workspaceDir: '/project' });
+const services = await factory.createAll();
+// services: { processor, cache, indexer, hybridSearch, symbolSearch, ... }
+```
+
+### Tool Registration
+
+**ToolRegistry** (`src/tools/registry.js`) provides declarative tool registration:
+
+- Receives dependencies via injection (not global state)
+- Each tool is rate-limited and error-handled
+- Clean separation between tool definitions and handlers
 
 ## Core Data Flows
 

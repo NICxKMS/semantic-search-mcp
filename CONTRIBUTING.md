@@ -30,18 +30,17 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for detailed information about the modu
 
 Key directories:
 
-- `lib/` - Core libraries and utilities
-  - `cache.js` - Embeddings cache with Float32Array and file indexing
-  - `bm25.js` - BM25 keyword search and RRF fusion
-  - `query-preprocessor.js` - Query preprocessing (camelCase split, abbreviations)
-  - `gpu-detector.js` - DirectML GPU detection
-  - `tokenizer.js` - Token estimation utilities
-  - `utils.js` - Cosine similarity, hashing, chunking
-- `features/` - Pluggable feature modules
-  - `hybrid-search.js` - Semantic + BM25 hybrid search
-  - `index-codebase.js` - File discovery and indexing
-  - `clear-cache.js` - Cache management
-- `scripts/` - Utility scripts
+- `src/` - Source code (domain-driven architecture)
+  - `core/` - Infrastructure (Config, Cache, WAL, ServiceFactory, RateLimiter)
+  - `embedding/` - Embedding generation (ONNX, GPU/CPU processors)
+  - `indexing/` - File discovery, change detection, worker management
+  - `search/` - Search logic (HybridSearch, SemanticSearcher, ResultFuser, BM25)
+  - `text/` - Text processing (Tree-sitter, AST chunking)
+  - `tools/` - MCP tool definitions and registry
+  - `types/` - Value objects (SearchContext, FileWithHash, FileHash)
+  - `utils/` - Shared utilities (Logger, Paths)
+- `scripts/` - Utility and benchmark scripts
+- `test/` - Test files (one per module)
 
 ## Development Guidelines
 
@@ -56,33 +55,50 @@ Key directories:
 ### File Organization
 
 ```javascript
-// Standard file structure for features:
+// Standard file structure for modules:
 
-// 1. Imports
+// 1. JSDoc module documentation
+/**
+ * Module description
+ * @module module-name
+ */
+
+// 2. Imports
 import { dependency } from "package";
+import { MESSAGES } from '../core/messages.js';  // Use centralized messages
 
-// 2. Class definition
+// 3. Class definition with JSDoc
+/**
+ * Class description
+ * @example
+ * const instance = new FeatureName(deps);
+ */
 export class FeatureName {
-  constructor(embedder, cache, config) {
-    // ...
+  constructor(processor, cache, config) {
+    // Dependencies injected via ServiceFactory
   }
 
   async method() {
-    // ...
+    // Implementation
+  }
+}
+```
+
+### Dependency Injection Pattern
+
+New code should receive dependencies via constructor injection:
+
+```javascript
+// Good: Dependencies injected
+export class MyService {
+  constructor(cache, config) {
+    this.cache = cache;
+    this.config = config;
   }
 }
 
-// 3. MCP tool definition
-export function getToolDefinition(config) {
-  return {
-    /* ... */
-  };
-}
-
-// 4. Tool handler
-export async function handleToolCall(request, instance) {
-  // ...
-}
+// Register in ServiceFactory (src/core/service-factory.js)
+const myService = new MyService(cache, config);
 ```
 
 ### Error Handling
@@ -191,6 +207,54 @@ features.push({
 - Add to README.md features section
 - Create examples in EXAMPLES.md
 - Update ARCHITECTURE.md if needed
+
+## Code Patterns
+
+### ServiceFactory (Dependency Injection)
+
+All services are created via `ServiceFactory` in `src/core/service-factory.js`:
+
+```javascript
+const factory = new ServiceFactory({ workspaceDir });
+const services = await factory.createAll();
+// Returns: { processor, cache, indexer, hybridSearch, symbolSearch, ... }
+```
+
+When adding new services, register them in `ServiceFactory.createAll()`.
+
+### ToolRegistry (Declarative Tools)
+
+MCP tools are registered via `src/tools/registry.js`:
+
+```javascript
+import { registerTools } from './tools/registry.js';
+registerTools(server, services);
+```
+
+Tools receive dependencies via the `deps` object, not global state.
+
+### Centralized Messages
+
+Use `src/core/messages.js` for error and log messages:
+
+```javascript
+import { MESSAGES } from '../core/messages.js';
+
+// Use predefined messages
+throw new AppError(MESSAGES.ERRORS.INVALID_QUERY, ErrorCodes.INVALID_INPUT);
+serverLog.info(MESSAGES.LOGS.INDEXING_COMPLETE(fileCount));
+```
+
+Add new messages to `messages.js` rather than hardcoding strings.
+
+### Value Objects (src/types/)
+
+Use value objects for data with identity or validation:
+
+```javascript
+import { SearchContext } from '../types/search-context.js';
+import { FileWithHash } from '../types/file-with-hash.js';
+```
 
 ## Pull Request Process
 

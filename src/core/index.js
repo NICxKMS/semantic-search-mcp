@@ -11,3 +11,5 @@ export { CacheSerializer } from './cache-serializer.js';
 export { VectorStore } from './vector-store.js';
 export * from './constants.js';
 export { ErrorCodes, AppError, wrapError, isErrorCode } from './errors.js';
+export { ServiceFactory, createServiceFactory } from './service-factory.js';
+export { ERRORS, LOG_MESSAGES, WARNINGS } from './messages.js';

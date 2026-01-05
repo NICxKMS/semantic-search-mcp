@@ -15,6 +15,9 @@ import { indexerLog as log } from "../utils/logger.js";
  * Integrates with @parcel/watcher for native performance.
  */
 export class FileWatcher {
+  /** @type {AbortController|null} */
+  #abortController = null;
+
   /**
    * @param {Object} config - Configuration object
    * @param {string} config.searchDirectory - Directory to watch
@@ -60,6 +63,10 @@ export class FileWatcher {
   async start(handlers) {
     const { onFileChange, onFileDelete, shouldSkip } = handlers;
 
+    // Initialize abort controller for clean cancellation
+    this.#abortController = new AbortController();
+    const { signal } = this.#abortController;
+
     // Debounced handler to batch rapid file changes
     const handleFileChange = (filePath, eventType) => {
       // Clear existing debounce timer for this file
@@ -70,6 +77,9 @@ export class FileWatcher {
       // Debounce 300ms to batch rapid saves
       this._pendingEvents.set(filePath, setTimeout(async () => {
         this._pendingEvents.delete(filePath);
+        
+        // Skip if aborted
+        if (signal.aborted) return;
         
         // Skip if caller says to skip (e.g., full indexing in progress)
         if (shouldSkip && shouldSkip()) {
@@ -140,6 +150,12 @@ export class FileWatcher {
    * @returns {Promise<void>}
    */
   async stop() {
+    // Abort any pending operations
+    if (this.#abortController) {
+      this.#abortController.abort();
+      this.#abortController = null;
+    }
+
     // Clear all pending debounce timers
     for (const timeout of this._pendingEvents.values()) {
       clearTimeout(timeout);

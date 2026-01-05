@@ -7,4 +7,5 @@ node_modules/
 test-data
 dist/
 coverage
+archives
 # *.md

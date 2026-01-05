@@ -61,6 +61,7 @@
   "watchFiles": true,
   "verbose": false,
   "embeddingModel": "Xenova/all-MiniLM-L6-v2",
+  "embeddingBatchSize": 32,
   "semanticWeight": 0.7,
   "exactMatchBoost": 1.5,
   "workerThreads": 2,

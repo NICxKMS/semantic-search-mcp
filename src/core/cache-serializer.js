@@ -415,6 +415,14 @@ export class CacheSerializer {
    * @returns {Promise<void>}
    */
   async deleteLegacyJsonCache() {
-    await fs.unlink(this.jsonFile).catch(() => {});
+    await fs.unlink(this.jsonFile).catch((err) => {
+      // File not found is expected (no legacy cache), other errors are worth logging
+      if (err.code !== 'ENOENT') {
+        log.warn('Failed to delete legacy JSON cache (non-critical)', { 
+          file: this.jsonFile, 
+          error: err.message 
+        });
+      }
+    });
   }
 }
