@@ -1,0 +1,9 @@
+{
+  "projectPath": "./test-project",
+  "modelName": "Xenova/all-MiniLM-L6-v2",
+  "chunkSize": 512,
+  "chunkOverlap": 50,
+  "topK": 10,
+  "minScore": 0.3,
+  "device": "cpu"
+}
